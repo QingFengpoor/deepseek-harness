@@ -31,7 +31,9 @@ import type {} from '@deepseek-ai/dsh-goal/client'
 // api-remotes import already places it in every client program.
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ComposerBarProps, inputBarChildren } from '../contract/slots.ts'
+import { $nodesOfType } from 'lexical'
 import { DraftEditor } from '../input/editor/DraftEditor.tsx'
+import { QuoteNode } from '../input/editor/QuoteNode.tsx'
 import {
   focusDraftEditor, installDraftFilePicker, installDraftKeyboardDismissal, installDraftKeymap, installDraftWheel,
   keepDraftFocus, revealDraftSelection,
@@ -42,6 +44,13 @@ import { IMAGE_MEDIA_TYPES, isImageMediaType } from '../service.ts'
 import { ContextMeter } from './ContextMeter.tsx'
 import { observeControlRow } from './control-row-layout.ts'
 import css from './InputBar.module.css'
+
+/** Scroll the chat node a quote came from into view. */
+function revealChatAnchor(source: string): void {
+  if (source === '') return
+  const target = document.querySelector(`[data-chat-anchor-key="${CSS.escape(source)}"]`)
+  target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
 
 export type InputBarProps = ComposerBarProps<keyof typeof inputBarChildren>
 
@@ -94,6 +103,35 @@ export const InputBar = memo(function InputBar({
   const live = input !== undefined && keyboard !== undefined && inputActions !== undefined
   const draft = input?.draft ?? ''
   const editor = keyboard?.editor ?? null
+
+  // Annotated quotes of the current draft: the strip above the editor shows how
+  // many quotes carry an ordinal and lets the author jump back to each source.
+  const [quotes, setQuotes] = useState<readonly {
+    key: string
+    seq: number
+    text: string
+    comment?: string
+    source?: string
+  }[]>([])
+  const [quotesOpen, setQuotesOpen] = useState(false)
+  useEffect(() => {
+    if (editor === null) return
+    const readQuotes = (): void => {
+      setQuotes(editor.getEditorState().read(() => $nodesOfType(QuoteNode).flatMap((node) => {
+        const annotation = node.getQuoteAnnotation()
+        if (annotation === undefined) return []
+        return [{
+          key: node.getKey(),
+          seq: annotation.seq,
+          text: node.getQuoteText(),
+          ...(annotation.comment === undefined ? {} : { comment: annotation.comment }),
+          ...(annotation.source === undefined ? {} : { source: annotation.source }),
+        }]
+      })))
+    }
+    readQuotes()
+    return editor.registerUpdateListener(readQuotes)
+  }, [editor])
   const attachments = useMemo(
     () => input === undefined || resolveDraftAttachments === undefined ? [] : resolveDraftAttachments(input.attachmentIds),
     [resolveDraftAttachments, input?.attachmentIds],
@@ -489,6 +527,31 @@ export const InputBar = memo(function InputBar({
             thing that scrolls. Chips are decorator portals inside the same
             surface, so wrapping, caret geometry, and scrolling are the
             browser's own. */}
+        {quotes.length > 0 && (
+          <div className={css.quotes} data-composer-quotes>
+            <button type="button" className={css.quotesToggle} aria-expanded={quotesOpen}
+              onClick={() => { setQuotesOpen(open => !open) }}>
+              {t('quotes.count', { count: quotes.length })}
+            </button>
+            {quotesOpen && (
+              <ol className={css.quotesList}>
+                {quotes.map(quote => (
+                  <li key={quote.key} className={css.quotesRow}>
+                    <span className={css.quotesSeq} aria-hidden>{quote.seq}</span>
+                    <span className={css.quotesText}>{quote.text}</span>
+                    {quote.comment !== undefined && <span className={css.quotesComment}>{quote.comment}</span>}
+                    {quote.source !== undefined && (
+                      <button type="button" className={css.quotesLocate}
+                        onClick={() => { revealChatAnchor(quote.source ?? '') }}>
+                        {t('quotes.locate')}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
         <DraftEditor
           classNames={css}
           editor={editor}

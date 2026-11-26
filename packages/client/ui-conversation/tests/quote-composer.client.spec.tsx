@@ -224,7 +224,7 @@ describe('QuoteNode composer lifecycle', () => {
       { seq: 2 },
     ])
     const [first] = quoteKeys(shell)
-    shell.editor.dispatchCommand(REMOVE_QUOTE_COMMAND, first)
+    shell.editor.dispatchCommand(REMOVE_QUOTE_COMMAND, first!)
     await vi.waitFor(() => {
       expect(shell.draftSnapshot.quotes?.map(quote => quote.annotation?.seq)).toEqual([2])
     })
