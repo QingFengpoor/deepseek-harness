@@ -23,6 +23,16 @@ export interface ReferenceInsert {
 /** Persisted reference data without the current editor's occurrence identity. */
 export type DraftReference = Omit<Occurrence, 'occurrenceId'>
 
+/** Annotation of one draft quote; `source` is a draft-only chat anchor and never enters the sent text. */
+export interface DraftQuoteAnnotation {
+  /** 1-based ordinal assigned at insertion; stable across later removals. */
+  readonly seq: number
+  /** Optional reviewer comment; the sent text carries it after the excerpt. */
+  readonly comment?: string
+  /** `data-chat-anchor-key` of the quoted message, used to reveal the source. */
+  readonly source?: string
+}
+
 /** One atomic quote in clipboard-text coordinates. */
 export interface DraftQuote {
   readonly offset: number
@@ -31,6 +41,8 @@ export interface DraftQuote {
   readonly text: string
   /** Readable display the inserting owner supplied; the draft text and the sent message still carry `text`. */
   readonly summary?: QuoteSummary | undefined
+  /** Numbered annotation; absent for plain quotes. */
+  readonly annotation?: DraftQuoteAnnotation | undefined
 }
 
 /**

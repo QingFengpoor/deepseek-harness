@@ -16,25 +16,59 @@ function props(enabled = true, subagent: SessionSnapshot['subagent'] = null) {
     trigger: 'selection',
     dismiss: vi.fn(), readText: vi.fn((): string | null => 'Hello world'), clearSelection: vi.fn(),
     inputActions, useSession: selector => selector({ sessionId: brandString<SessionId>('quote-selection'), pendingSubmissions: [], running: false, removed: !enabled, openState: 'open', openError: null, hasMore: false, loadingOlder: false, historyLoadStatus: 'idle', historyWasPartial: false, promptError: null, blank: false, subagent, lastAgentError: null, promptAttempted: true, awaitingFirstTurn: false }),
-    t: () => 'Quote text',
+    sessionId: brandString<SessionId>('quote-selection'),
+    t: (key: string) => key,
   } as Props
   return { value, inputActions }
 }
 
 describe('quote action consumer', () => {
-  it('inserts DOM text and clears the browser selection only after success', () => {
+  it('inserts an annotated quote and clears the browser selection only after success', () => {
     const fixture = props()
     const view = render(<QuoteSelectionAction {...fixture.value} />)
-    const button = view.getByRole('button', { name: 'Quote text' })
+    const button = view.getByRole('button', { name: 'quote.annotate' })
     fireEvent.pointerDown(button)
     fixture.inputActions.insertQuote.mockReturnValueOnce(false)
     fireEvent.click(button)
     expect(fixture.value.dismiss).not.toHaveBeenCalled()
     expect(fixture.value.clearSelection).not.toHaveBeenCalled()
     fireEvent.click(button)
-    expect(fixture.inputActions.insertQuote).toHaveBeenLastCalledWith('Hello world')
+    expect(fixture.inputActions.insertQuote).toHaveBeenLastCalledWith('Hello world', undefined, { annotate: true })
     expect(fixture.value.clearSelection).toHaveBeenCalledOnce()
     expect(fixture.value.dismiss).toHaveBeenCalledOnce()
+  })
+
+  it('captures the quoted message anchor key when the selection sits in a chat node', () => {
+    const fixture = props()
+    const view = render(<QuoteSelectionAction {...fixture.value} />)
+    const owner = view.container.ownerDocument.createElement('div')
+    owner.setAttribute('data-chat-anchor-key', 'group:t-9')
+    view.container.appendChild(owner)
+    const selection = view.container.ownerDocument.getSelection()!
+    selection.collapse(owner, 0)
+    fireEvent.click(view.getByRole('button', { name: 'quote.annotate' }))
+    expect(fixture.inputActions.insertQuote).toHaveBeenLastCalledWith('Hello world', undefined,
+      { annotate: true, source: 'group:t-9' })
+  })
+
+  it('hides the side-chat action without an installed bridge and dispatches the request with one', () => {
+    const fixture = props()
+    const without = render(<QuoteSelectionAction {...fixture.value} />)
+    expect(without.queryByRole('button', { name: 'quote.sideChat' })).toBeNull()
+    const received: unknown[] = []
+    const listener = (event: Event): void => { received.push((event as CustomEvent).detail) }
+    window.addEventListener('dsh-side-chat:open', listener)
+    ;(window as { __dshSideChatAvailable?: boolean }).__dshSideChatAvailable = true
+    try {
+      const withBridge = render(<QuoteSelectionAction {...fixture.value} />)
+      fireEvent.click(withBridge.getByRole('button', { name: 'quote.sideChat' }))
+      expect(received).toEqual([{ sessionId: 'quote-selection', text: 'Hello world' }])
+      expect(fixture.value.clearSelection).toHaveBeenCalledOnce()
+      expect(fixture.value.dismiss).toHaveBeenCalledOnce()
+    } finally {
+      window.removeEventListener('dsh-side-chat:open', listener)
+      ;(window as { __dshSideChatAvailable?: boolean }).__dshSideChatAvailable = false
+    }
   })
 
   it('closes an invalidated source without inserting stale text', () => {

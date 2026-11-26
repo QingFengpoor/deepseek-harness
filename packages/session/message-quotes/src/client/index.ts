@@ -11,6 +11,10 @@ import { quoteRule } from './quote-rule.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type MessageQuotesKey } from './locales.ts'
 
 export type {} from './quote-rule.ts'
+export {
+  requestSideChat, sideChatAvailable, SIDE_CHAT_AVAILABLE_FLAG, SIDE_CHAT_OPEN_EVENT,
+} from './side-chat-bridge.ts'
+export type { SideChatRequestDetail } from './side-chat-bridge.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {

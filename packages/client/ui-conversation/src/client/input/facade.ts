@@ -19,12 +19,14 @@ import type { LexicalEditor } from 'lexical'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   CommandClaim, ConsumeTokenRequest, DraftAttachmentId, DraftInitializationOptions, DraftInitializationResult,
-  InputActions, InputEffect, InputNotice, InputState, InputTriggerController, PickOutcome,
+  InputActions, InputEffect, InputNotice, InputState, InputTriggerController, InsertQuoteOptions, PickOutcome,
   SessionInput, SubmitAttempt, SubmitAttachment, SubmitOutcome,
 } from '../contract/input.ts'
 import type {
-  ArbitrateKey, ArbitrateOutcome, ComposerKeyboard, DraftInput, DraftSnapshot, ReferenceInsert, TokenSpan,
+  ArbitrateKey, ArbitrateOutcome, ComposerKeyboard, DraftInput, DraftQuoteAnnotation, DraftSnapshot,
+  ReferenceInsert, TokenSpan,
 } from '../contract/draft-editor.ts'
+import type { QuoteNodeLabels } from './editor/QuoteNode.tsx'
 import type { InputSubmitMode, MessageSubmission, MessageSubmissionState } from '../contract/composer-submission.ts'
 import type { ComposerBlock } from '../contract/composer-blocks.ts'
 import { serializeDraftPrompt } from './prompt.ts'
@@ -82,6 +84,8 @@ export interface SessionInputDeps {
   composerBlock?: (() => ComposerBlock | undefined) | undefined
   /** Current localized quote removal copy. */
   quoteRemoveLabel?: () => string
+  /** Current localized annotation editor copy for quote chips (merged with the removal label). */
+  quoteAnnotateLabels?: () => Omit<QuoteNodeLabels, 'remove'>
   /** Command-plane attachment plumbing (the hub owns the conversation face and the copy). */
   commandAttachments: {
     /** Resolve ordered draft ids to wire payloads without sending them; rejects when an id no longer resolves. */
@@ -113,12 +117,19 @@ function sameSummary(left: QuoteSummary | undefined, right: QuoteSummary | undef
     && left.title === right.title && left.detail === right.detail && left.body === right.body)
 }
 
+/** Whether two annotations differ in draft content (order-insensitive by design: compared by seq). */
+function sameAnnotation(left: DraftQuoteAnnotation | undefined, right: DraftQuoteAnnotation | undefined): boolean {
+  return left === right || (left !== undefined && right !== undefined && left.seq === right.seq
+    && left.comment === right.comment && left.source === right.source)
+}
+
 function projectionContentChanged(prev: EditorProjection, next: EditorProjection): boolean {
   if (prev.clipboardText !== next.clipboardText || prev.detectText !== next.detectText) return true
   if (prev.command !== next.command) return true
   if (prev.quotes.length !== next.quotes.length || prev.quotes.some((quote, i) => {
     const old = next.quotes[i]
     return old?.text !== quote.text || old.offset !== quote.offset || !sameSummary(old.summary, quote.summary)
+      || !sameAnnotation(old.annotation, quote.annotation)
   })) return true
   if (prev.occurrences.length !== next.occurrences.length) return true
   return next.occurrences.some((occ, i) => {
@@ -181,7 +192,7 @@ export class SessionInputShell implements SessionInput {
   }
   /** The public provide-channel action face (one stable identity per session). */
   readonly actions: InputActions = {
-    insertQuote: (text, summary) => this.insertQuote(text, summary),
+    insertQuote: (text, summary, options) => this.insertQuote(text, summary, options),
     captureInsertion: () => ({ ...this.caretSpan(), draftRev: this.rev }),
     insertText: (text, span) => {
       if (frozen(this.snapshot.phase) || this.disposed) return false
@@ -229,7 +240,7 @@ export class SessionInputShell implements SessionInput {
   constructor(private readonly deps: SessionInputDeps) {
     this.draftEditor = new DraftEditorRuntime({
       onUpdate: () => { this.onEditorUpdate() },
-      quoteLabels: () => ({ remove: this.deps.quoteRemoveLabel?.() ?? '' }),
+      quoteLabels: () => this.quoteLabels(),
       openReference: (source, reference) =>
         this.deps.inputTriggers?.()?.openReference(source, reference) ?? false,
       lexicon: () => this.lexicon.getSnapshot(),
@@ -274,20 +285,26 @@ export class SessionInputShell implements SessionInput {
     this.recallPosition = undefined
     this.cancelCommandRestore()
     if (draft.references.length === 0 && (draft.quotes?.length ?? 0) === 0) this.draftEditor.setDraft(draft.text)
-    else this.draftEditor.restoreDraft(draft.text, draft.references, draft.quotes, { remove: this.deps.quoteRemoveLabel?.() ?? '' })
+    else this.draftEditor.restoreDraft(draft.text, draft.references, draft.quotes, this.quoteLabels())
     if (draft.command === undefined) return
     this.pendingCommand = { token: draft.command.token, rev: this.rev }
     this.restoreCommand()
   }
 
+  /** Merge localized removal and annotation editor copy for quote chips. */
+  private quoteLabels(): QuoteNodeLabels {
+    return { remove: this.deps.quoteRemoveLabel?.() ?? '', ...this.deps.quoteAnnotateLabels?.() }
+  }
+
   /**
    * @param text - selected transcript text.
    * @param summary - readable composer display of the quote.
+   * @param options - annotation request and source anchor of the quote.
    * @returns whether the editable draft accepted the quote.
    */
-  insertQuote(text: string, summary?: QuoteSummary): boolean {
+  insertQuote(text: string, summary?: QuoteSummary, options?: InsertQuoteOptions): boolean {
     if (this.disposed || this.snapshot.phase !== 'plain' || !this.sessionAcceptsInsertion() || text.trim() === '') return false
-    const inserted = this.draftEditor.insertQuote(text.replace(/\r\n?/gu, '\n'), { remove: this.deps.quoteRemoveLabel?.() ?? '' }, summary)
+    const inserted = this.draftEditor.insertQuote(text.replace(/\r\n?/gu, '\n'), this.quoteLabels(), summary, options)
     if (inserted) this.focus()
     return inserted
   }

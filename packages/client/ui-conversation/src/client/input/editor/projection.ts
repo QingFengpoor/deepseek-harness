@@ -208,9 +208,11 @@ export function $projectComposer(idOf: (key: NodeKey) => number): EditorProjecti
     if (segment.kind !== 'chip') continue
     if ($isQuoteNode(segment.node)) {
       const summary = segment.node.getQuoteSummary()
+      const annotation = segment.node.getQuoteAnnotation()
       quotes.push({
         offset: segment.clipboardStart, length: segment.clipboardLength, text: segment.node.getQuoteText(),
         ...(summary === undefined ? {} : { summary }),
+        ...(annotation === undefined ? {} : { annotation }),
       })
       continue
     }

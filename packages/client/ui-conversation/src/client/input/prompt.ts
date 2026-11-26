@@ -1,8 +1,8 @@
 /** Serialize semantic draft spans without turning quoted references into gestures. */
-import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { DraftSnapshot } from '../contract/draft-editor.ts'
+import { formatAnnotatedQuoteText, formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { DraftQuoteAnnotation, DraftSnapshot } from '../contract/draft-editor.ts'
 
-type DraftToken = { readonly kind: 'text'; text: string } | { readonly kind: 'quote'; readonly text: string }
+type DraftToken = { readonly kind: 'text'; text: string } | { readonly kind: 'quote'; readonly text: string; readonly annotation?: DraftQuoteAnnotation }
 interface DraftSpan {
   readonly offset: number
   readonly length: number
@@ -94,7 +94,8 @@ export function serializeDraftPrompt(
     const spans = [
       ...references,
       ...(draft.quotes ?? []).map(quote => ({ offset: quote.offset, length: quote.length,
-        token: { kind: 'quote' as const, text: quote.text } })),
+        token: { kind: 'quote' as const, text: quote.text,
+          ...(quote.annotation === undefined ? {} : { annotation: quote.annotation }) } })),
     ].sort((a, b) => a.offset - b.offset)
     const tokens: DraftToken[] = []
     let cursor = 0
@@ -110,7 +111,11 @@ export function serializeDraftPrompt(
     const last = tokens.at(-1)
     if (last?.kind === 'text') last.text = last.text.trimEnd()
     return normalizeQuoteBoundaries(tokens)
-      .map(token => token.kind === 'quote' ? formatQuoteText(token.text) : token.text).join('')
+      .map(token => token.kind === 'quote'
+        ? (token.annotation === undefined
+          ? formatQuoteText(token.text)
+          : formatAnnotatedQuoteText(token.text, token.annotation))
+        : token.text).join('')
   }
   if (draft.references.length === 0) return build([])
   return Promise.all(draft.references.map(async reference => ({
