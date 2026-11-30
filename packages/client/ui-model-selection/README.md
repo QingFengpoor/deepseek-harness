@@ -43,6 +43,11 @@ Model and reasoning-effort names use weight 400 (regular) in the composer menu, 
 
 Both entries group models by provider, with DeepSeek Account first and DeepSeek API second; third-party providers retain their catalog order. Both use the shared, asynchronously observed sticky headings from [ui-primitives](../ui-primitives/README.md#understand-the-implementation): transparent at rest, with the theme's 94%-opaque fill only while pinned, and `md` corners outside macOS Desktop. The composer menu shows model and effort names only. Navigation chevrons share the foreground color of their associated model or effort value. The `/model` popup shows provider names as group headings and model names as rows, without repeating the provider on each row or showing catalog descriptions. Its search placeholder, no-match text, and empty-catalog text use the same localized labels as the composer model menu. The popup applies the selected model's default effort; the composer can then choose any advertised effort. An adapter without reasoning metadata leaves the Effort row absent; there is no arbitrary effort input.
 
+
+### Fork note: provider suffix
+
+This multiroot build keeps the fork's provider qualifier. Because no provider heading is visible once the composer menu closes, the trigger always shows `model · provider` in its visible text, accessible name, and tooltip; menu rows append the provider only when two providers advertise the same displayed name, and fall back to the route id when the display names collide. The `/model` command keeps its provider headings and unchanged search behavior.
+
 The composer replaces the model and effort text with the Models icon when the expanded controls cannot share one line, and restores the text when space permits. The full selection remains available in the trigger's accessible name, tooltip, and menu.
 
 ### Model label extensions

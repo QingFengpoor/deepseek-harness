@@ -15,7 +15,11 @@ import type { SessionPersistenceRevision } from '@deepseek-ai/dsh-session-persis
 import type { SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import WorkspaceRegistry, {
+  WorkspaceDuplicatePathError,
   type WorkspaceId,
+  WorkspaceLastPathError,
+  WorkspacePathConflictError,
+  WorkspacePathNotOwnedError,
   type workspaceDomainState,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
@@ -40,6 +44,8 @@ interface HarnessOptions {
   liveSessions?: SessionHeader[]
   sessionStore?: boolean
   backend?: StorageBackend
+  /** Committed working directories by Session id, as a live projection or a durable checkpoint reports them. */
+  currentDirectories?: ReadonlyMap<string, string>
 }
 
 /** Boot the real storage/domain/registry composition over controllable header-only peers. */
@@ -58,6 +64,20 @@ async function harness(options: HarnessOptions = {}) {
   const open = vi.fn(() => { throw new Error('event bodies must not be opened') })
   const stat = vi.fn(() => { throw new Error('per-session stat must not be needed') })
   ctx.provide('sessionPersistence', { list, open, stat } as never)
+
+  if (options.currentDirectories !== undefined) {
+    const current = options.currentDirectories
+    ctx.provide('sessionProjections', {
+      stateOf: (session: { header: SessionHeader }, key: string) =>
+        key === 'workingDirectory' ? current.get(session.header.id) : undefined,
+    } as never)
+    ctx.provide('sessionProjectionCache', {
+      cachedSnapshot: (meta: SessionHeader, keys?: readonly string[]) =>
+        keys?.includes('workingDirectory') === true && current.has(meta.id)
+          ? { values: { workingDirectory: current.get(meta.id) } }
+          : undefined,
+    } as never)
+  }
 
   if (options.sessionStore === true) {
     await ctx.plugin(SessionStore)
@@ -1556,6 +1576,151 @@ describe('first-use Workspace preparation', () => {
   })
 })
 
+describe('Workspace multi-root paths', () => {
+  it('creates a workspace over multiple canonical roots and resolves every root', async () => {
+    const first = await makeDir('mr-create-first')
+    const second = await makeDir('mr-create-second')
+    const { registry, pool } = await harness()
+    const workspace = await registry.create([first, second], 'Group')
+
+    expect(workspace.path).toBe(first)
+    expect(workspace.paths).toEqual([first, second])
+    expect(storedRecord(pool, workspace.id).paths).toEqual([first, second])
+    expect(await registry.resolveByPath(first)).toBe(workspace)
+    expect(await registry.resolveByPath(second)).toBe(workspace)
+    expect(await registry.create([first, second])).toBe(workspace)
+    await expect(registry.create([])).rejects.toThrow(/at least one/)
+  })
+
+  it('deduplicates canonical roots and keeps first-seen primary order', async () => {
+    const first = await makeDir('mr-dup-first')
+    const second = await makeDir('mr-dup-second')
+    const alias = join(base, 'mr-dup-alias')
+    await symlink(first, alias)
+    const { registry } = await harness()
+    const workspace = await registry.create([second, alias, second])
+
+    expect(workspace.path).toBe(second)
+    expect(workspace.paths).toEqual([second, first])
+  })
+
+  it('rejects roots owned by another workspace and partial overlaps', async () => {
+    const first = await makeDir('mr-conflict-first')
+    const second = await makeDir('mr-conflict-second')
+    const third = await makeDir('mr-conflict-third')
+    const { registry } = await harness()
+    await registry.create(first)
+    await registry.create([second, third])
+
+    await expect(registry.create([first, second])).rejects.toBeInstanceOf(WorkspacePathConflictError)
+    await expect(registry.create([first, await makeDir('mr-conflict-fourth')]))
+      .rejects.toBeInstanceOf(WorkspacePathConflictError)
+  })
+
+  it('attaches sessions in any root, detaches on root removal, and promotes the next primary', async () => {
+    const first = await makeDir('mr-attach-first')
+    const second = await makeDir('mr-attach-second')
+    const elsewhere = await makeDir('mr-attach-elsewhere')
+    const h = await harness()
+    const workspace = await h.registry.create([first, second])
+    h.setSessions([header('in-first', first), header('in-second', second), header('elsewhere', elsewhere)])
+    await workspace.attachSession(brandString<SessionId>('in-first'))
+    await workspace.attachSession(brandString<SessionId>('in-second'))
+    expect(workspace.sessionIds).toEqual(['in-second', 'in-first'])
+    await expect(workspace.attachSession(brandString<SessionId>('elsewhere'))).rejects.toThrow(/not one of this workspace's roots/)
+
+    await h.registry.removePath(workspace.id, first)
+    expect(workspace.path).toBe(second)
+    expect(workspace.paths).toEqual([second])
+    expect(workspace.sessionIds).toEqual(['in-second'])
+    expect(storedRecord(h.pool, workspace.id).sessionIds).toEqual(['in-second'])
+    await expect(h.registry.removePath(workspace.id, second)).rejects.toBeInstanceOf(WorkspaceLastPathError)
+  })
+
+  it('adds, promotes, and rejects duplicate or unowned roots', async () => {
+    const first = await makeDir('mr-manage-first')
+    const second = await makeDir('mr-manage-second')
+    const third = await makeDir('mr-manage-third')
+    const { registry } = await harness()
+    const workspace = await registry.create(first)
+
+    await registry.addPath(workspace.id, second)
+    expect(workspace.paths).toEqual([first, second])
+    await expect(registry.addPath(workspace.id, second)).rejects.toBeInstanceOf(WorkspaceDuplicatePathError)
+    await registry.addPath(workspace.id, third)
+    expect(workspace.paths).toEqual([first, second, third])
+
+    await registry.removePath(workspace.id, second)
+    expect(workspace.paths).toEqual([first, third])
+    await expect(registry.removePath(workspace.id, second)).rejects.toBeInstanceOf(WorkspacePathNotOwnedError)
+
+    await registry.setPrimaryPath(workspace.id, third)
+    expect(workspace.path).toBe(third)
+    expect(workspace.paths).toEqual([third, first])
+  })
+
+  it('resolves every root of a 20-root Workspace within the lookup budget', async () => {
+    const roots = await Promise.all(Array.from({ length: 20 }, (_, index) => makeDir(`mr-perf-${index}`)))
+    const { registry } = await harness()
+    const workspace = await registry.create(roots)
+    const started = performance.now()
+    for (const root of roots) expect(await registry.resolveByPath(root)).toBe(workspace)
+    const elapsed = performance.now() - started
+
+    expect(elapsed).toBeLessThan(500)
+    console.log(`perf: resolveByPath 20 roots = ${elapsed.toFixed(1)}ms`)
+  })
+
+  it('reads a pre-multi-root record as exactly [path]', async () => {
+    const directory = await makeDir('mr-legacy')
+    const id = brandString<WorkspaceId>('00000000-0000-4000-8000-000000000030')
+    const pool = storedPool([[id, record(directory, [])]], { initialized: true, workspaceIds: [id] })
+    const { registry } = await harness({ pool })
+
+    expect(registry.get(id)!.path).toBe(directory)
+    expect(registry.get(id)!.paths).toEqual([directory])
+  })
+
+  it('writes path and paths back when a legacy record is renamed', async () => {
+    const directory = await makeDir('mr-legacy-rename')
+    const id = brandString<WorkspaceId>('00000000-0000-4000-8000-000000000032')
+    const pool = storedPool([[id, record(directory, [])]], { initialized: true, workspaceIds: [id] })
+    const { registry, pool: writePool } = await harness({ pool })
+    const workspace = registry.get(id)!
+    await workspace.setTitle('Renamed legacy')
+
+    const stored = storedRecord(writePool, id)
+    expect(stored.path).toBe(directory)
+    expect(stored.paths).toEqual([directory])
+    expect(stored.title).toBe('Renamed legacy')
+  })
+
+  it('bootstraps sessions from every stored root', async () => {
+    const first = await makeDir('mr-bootstrap-first')
+    const second = await makeDir('mr-bootstrap-second')
+    const id = brandString<WorkspaceId>('00000000-0000-4000-8000-000000000031')
+    const stored = { ...record(first, []), paths: [first, second] }
+    const pool = storedPool([[id, stored]], { initialized: false, workspaceIds: [] })
+    const h = await harness({
+      pool,
+      sessions: [header('session-first', first, 10), header('session-second', second, 20)],
+    })
+
+    expect(h.registry.get(id)!.paths).toEqual([first, second])
+    expect(h.registry.get(id)!.sessionIds).toEqual(['session-first', 'session-second'])
+  })
+
+  it('reports missing when any root disappears', async () => {
+    const first = await makeDir('mr-status-first')
+    const second = await makeDir('mr-status-second')
+    const { registry } = await harness()
+    const workspace = await registry.create([first, second])
+    expect(await workspace.status()).toBe('ok')
+    await rm(second, { recursive: true, force: true })
+    expect(await workspace.status()).toBe('missing-dir')
+  })
+})
+
 // The registry knows no family: the providers merge theirs, and this suite merges its own.
 declare module '@deepseek-ai/dsh-workspace/types' {
   interface SessionActivityKindMap {
@@ -1599,6 +1764,73 @@ describe('archive follow-up lifecycle', () => {
       await result.registry.archiveSession(brandString<SessionId>('cleanup-error'))
       expect(storedState(result.pool).archivedSessionIds).toEqual(['cleanup-error'])
       expect(warning).toHaveBeenCalled()
+    } finally { await result.ctx.fiber.dispose() }
+  })
+})
+
+describe('membership follows the committed working directory', () => {
+  it('keeps a moved Session in the Workspace that owns its committed directory', async () => {
+    const rootA = await makeDir('commit-moved-from')
+    const rootB = await makeDir('commit-moved-to')
+    const id = brandString<SessionId>('session-committed')
+    const result = await harness({
+      sessions: [header(id, rootA)],
+      currentDirectories: new Map([[id, rootB]]),
+    })
+    try {
+      const workspace = await result.registry.create(rootB, 'moved-to')
+      await workspace.attachSession(id)
+      expect(workspace.sessionIds).toEqual([id])
+    } finally { await result.ctx.fiber.dispose() }
+  })
+
+  it('accepts the committed directory when the immutable header no longer resolves', async () => {
+    const root = await makeDir('commit-live-root')
+    const removed = join(base, 'removed-root')
+    const id = brandString<SessionId>('session-gone-header')
+    const result = await harness({
+      sessions: [header(id, removed)],
+      currentDirectories: new Map([[id, root]]),
+    })
+    try {
+      const workspace = await result.registry.create(root, 'live')
+      await workspace.attachSession(id)
+      expect(workspace.sessionIds).toEqual([id])
+    } finally { await result.ctx.fiber.dispose() }
+  })
+
+  it('lets the Workspace owning the committed directory outrank the header one', async () => {
+    const rootA = await makeDir('commit-header-owner')
+    const rootB = await makeDir('commit-current-owner')
+    const id = brandString<SessionId>('session-outrank')
+    const result = await harness({
+      sessions: [header(id, rootA)],
+      currentDirectories: new Map([[id, rootB]]),
+    })
+    try {
+      const fromHeader = await result.registry.create(rootA, 'from-header')
+      const fromCurrent = await result.registry.create(rootB, 'from-current')
+      await fromHeader.attachSession(id)
+      expect(fromHeader.sessionIds).toEqual([])
+      await fromCurrent.attachSession(id)
+      expect(fromCurrent.sessionIds).toEqual([id])
+      const membership = new Map(result.registry.list().map(workspace => [workspace.id, workspace.sessionIds]))
+      expect(membership.get(fromHeader.id)).toEqual([])
+      expect(membership.get(fromCurrent.id)).toEqual([id])
+    } finally { await result.ctx.fiber.dispose() }
+  })
+
+  it('reads a live projection that no checkpoint has written yet', async () => {
+    const root = await makeDir('commit-live-projection')
+    const id = brandString<SessionId>('session-live-projection')
+    const result = await harness({
+      liveSessions: [header(id, join(base, 'live-old'))],
+      currentDirectories: new Map([[id, root]]),
+    })
+    try {
+      const workspace = await result.registry.create(root, 'live-projection')
+      await workspace.attachSession(id)
+      expect(workspace.sessionIds).toEqual([id])
     } finally { await result.ctx.fiber.dispose() }
   })
 })

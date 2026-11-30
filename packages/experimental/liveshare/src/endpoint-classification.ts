@@ -122,6 +122,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'session/openWorkspacePath': 'owner-only', // owner opens a Workspace path
   'session/search': 'owner-only', // owner searches across Sessions
   'session/selectModel': 'owner-only', // owner selects a Session model
+  'session/setWorkingDirectory': 'owner-only', // owner moves a Session's working directory
   'session/updateQueue': 'owner-only', // owner edits queued input
   'session/workspacePathApplications': 'owner-only', // owner applies a Workspace path
   'sessionStatus/follow': 'owner-only', // owner reading reminders
@@ -146,6 +147,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'directoryPicker/createDirectory': 'owner-only', // owner filesystem picker
   'directoryPicker/list': 'owner-only', // owner filesystem picker
   'directoryPicker/pick': 'owner-only', // owner filesystem picker
+  'workspace/addPath': 'owner-only', // owner adds a Workspace root
   'workspace/archiveSession': 'owner-only', // owner archives a Session
   'workspace/create': 'owner-only', // owner creates a Workspace
   'workspace/delete': 'owner-only', // owner deletes a Workspace
@@ -153,7 +155,9 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'workspace/insertBefore': 'owner-only', // owner reorders Workspaces
   'workspace/insertSessionBefore': 'owner-only', // owner reorders Sessions
   'workspace/pinSession': 'owner-only', // owner pins a Session
+  'workspace/removePath': 'owner-only', // owner removes a Workspace root
   'workspace/rename': 'owner-only', // owner renames a Workspace
+  'workspace/setPrimaryPath': 'owner-only', // owner picks the primary Workspace root
   'workspace/unarchiveSession': 'owner-only', // owner unarchives a Session
   'workspace/unpinSession': 'owner-only', // owner unpins a Session
   'workspaceFiles/changes': 'owner-only', // owner Workspace file access

@@ -197,6 +197,12 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/queue-item-not-found': { readonly itemId: MessageId }
     'session/steer-unavailable': { readonly itemId: MessageId }
     'session/title-invalid': { readonly sessionId: SessionId }
+    /** The requested working directory is empty or not absolute. */
+    'session/working-directory-invalid': { readonly sessionId: SessionId; readonly path: string }
+    /** The requested working directory does not exist or is not a directory. */
+    'session/working-directory-not-found': { readonly sessionId: SessionId; readonly path: string }
+    /** Neither the current nor the original directory can be used. */
+    'session/working-directory-unavailable': { readonly sessionId: SessionId; readonly path: string }
     'session/fork-unavailable': { readonly sessionId: SessionId }
     'session/migration-required': { readonly sessionId: SessionId }
     'subagent/not-found': {
@@ -260,7 +266,12 @@ export interface SessionSearchValue {
 export interface SessionCreateRequest {
   /** Workspace the Session joins; exclusive with `cwd`. */
   readonly workspaceId?: WorkspaceId
-  /** Directory the Session owns when no Workspace is named. */
+  /**
+   * Root of that Workspace the Session starts in. Only valid with
+   * `workspaceId`; must be one of its `paths`; omitted means the primary root.
+   */
+  readonly rootPath?: string
+  /** Directory the Session owns when no Workspace is named; exclusive with `workspaceId` and `rootPath`. */
   readonly cwd?: string
   /** Blank Session to reuse while it is reusable, or the identity of a new Session when none is stored under it. */
   readonly sessionId?: SessionId
@@ -296,6 +307,26 @@ export interface SessionRenameRequest {
 export interface SessionRenameValue {
   readonly title: string
   readonly seq: number
+}
+
+/** Move one Session's working directory to an existing directory. */
+export interface SessionSetWorkingDirectoryRequest {
+  readonly sessionId: SessionId
+  /** Absolute path, or a path relative to the Session's current directory. */
+  readonly path: string
+}
+
+/**
+ * The committed directory after a move, plus the Workspace that accepted the
+ * Session when the new directory names one of its roots. The Session header
+ * keeps the original project; every consumer reads the committed
+ * `workspace-root/change` instead.
+ */
+export interface SessionSetWorkingDirectoryValue {
+  /** Canonical absolute directory the Session works in from now on. */
+  readonly cwd: string
+  /** Workspace whose root owns the new directory, when one does. */
+  readonly workspaceId?: WorkspaceId
 }
 
 /** Session fork request. */
