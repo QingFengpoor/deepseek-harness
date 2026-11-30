@@ -338,6 +338,8 @@ export interface SessionForkRequest {
   readonly allowMigration?: boolean
   /** Durable classification of the child; omission creates an ordinary Session. */
   readonly origin?: 'side'
+  /** Carry current permission settings separately from historical conversation content. */
+  readonly inheritCurrentPermissions?: boolean
 }
 
 /** Identity of a newly forked Session. */

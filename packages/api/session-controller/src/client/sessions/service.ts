@@ -486,6 +486,7 @@ export class ClientSessions implements ISessions {
     atSeq?: number
     increaseTitle?: boolean
     onCreated?: (childId: SessionId) => void
+    inheritCurrentPermissions?: boolean
     allowMigration?: boolean
     origin?: 'side'
   }): Promise<SessionId> {
@@ -497,6 +498,7 @@ export class ClientSessions implements ISessions {
       ...(opts.atSeq === undefined ? {} : { atSeq: SessionSeq(opts.atSeq) }),
       ...(opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration }),
       ...(opts.origin === undefined ? {} : { origin: opts.origin }),
+      ...(opts.inheritCurrentPermissions === undefined ? {} : { inheritCurrentPermissions: opts.inheritCurrentPermissions }),
     })
     if (!result.ok) {
       // A Workspace attachment failure still published the child, so the caller can open it.

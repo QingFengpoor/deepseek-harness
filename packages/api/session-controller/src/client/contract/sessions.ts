@@ -162,6 +162,8 @@ export interface ISessions {
     allowMigration?: boolean
     /** `side` records the child as a side conversation; omission creates an ordinary Session. */
     origin?: 'side'
+    /** Carry current permission settings separately from historical conversation content. */
+    inheritCurrentPermissions?: boolean
   }): Promise<SessionId>
   /**
    * Borrow an already-retained Agent-scoped Context without extending its lifetime.

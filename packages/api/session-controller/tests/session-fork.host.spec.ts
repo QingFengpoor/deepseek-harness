@@ -191,6 +191,29 @@ describe('sessions.fork', () => {
     }
   })
 
+  it('carries newer permission settings while excluding an unfinished turn for a side chat', async () => {
+    const ctx = await composed()
+    try {
+      const source = ctx.sessions.create(sid('side-chat-source'), { meta: { cwd: '/proj' } })
+      source.append('sandbox/mode', { mode: 'danger-full-access' })
+      source.append('turn/start', { turn: 1 })
+      source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      source.append('turn/start', { turn: 2 })
+      source.append('sandbox/mode', { mode: 'workspace-write' })
+      const create = vi.spyOn(ctx.agents, 'create')
+
+      const result = await (await remote(ctx)).fork({ sessionId: source.id, inheritCurrentPermissions: true })
+
+      if (!result.ok) throw result.error
+      const args = create.mock.calls[0]?.[0]
+      expect(args?.inheritedEventCount).toBe(3)
+      expect(args?.seed?.at(-1)).toMatchObject({ type: 'sandbox/mode', seq: 4, data: { mode: 'workspace-write' } })
+      expect(args?.seed).not.toContainEqual(expect.objectContaining({ type: 'turn/start', data: { turn: 2 } }))
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('forks a resident Session without consulting disk metadata or requiring a live Agent', async () => {
     const ctx = await composed()
     try {

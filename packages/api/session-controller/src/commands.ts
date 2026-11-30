@@ -367,6 +367,14 @@ export class SessionCommandController {
       )
     }
     const seed = buildForkSeed(source.events, boundary)
+    if (request.inheritCurrentPermissions === true) {
+      // Permission settings may change during the unfinished turn excluded from the fork.
+      // Carry only the durable control events, leaving the inherited history boundary intact.
+      const permissionEvents = new Set<string>(['permission/preset', 'sandbox/mode', 'approval/policy'])
+      for (const event of source.events.slice(boundary + 1)) {
+        if (permissionEvents.has(event.type)) seed.push({ ...event, seq: SessionSeq(seed.length) })
+      }
+    }
     const endSeq = SessionLogOffset(Math.min(boundary + 1, source.persistedEventCount ?? boundary + 1))
     let workspace: Workspace | undefined
     try {
