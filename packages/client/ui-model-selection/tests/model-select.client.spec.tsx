@@ -167,7 +167,7 @@ describe('ModelSelect label slot', () => {
       directory.update((snapshot) => { snapshot.current = selection })
       return { ok: true as const, value: undefined }
     })
-    render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={directory}
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available directory={directory}
       load={vi.fn()} resolveText={resolveText} select={select} t={t} />)
     const trigger = screen.getByRole('button', { name: /选择模型，当前/ })
     expect(trigger.getAttribute('aria-label')).toBe('选择模型，当前 Shared model · Origin Gateway')
@@ -201,7 +201,7 @@ describe('ModelSelect label slot', () => {
       { id: 'external', name: 'Acme Gateway', models: [{ id: 'same-model', name: 'Shared model' }] },
     ]
     const directory = createSnapshotStore(state({ groups, current: { provider: 'trusted', model: 'same-model' } }))
-    render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={directory}
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available directory={directory}
       load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
     const trigger = screen.getByRole('button', { name: /选择模型，当前/ })
     // Guard the shape as well as the copy: the catalog name must stay its own
@@ -229,7 +229,7 @@ describe('ModelSelect label slot', () => {
     const directory = createSnapshotStore(state({
       groups, current: { provider: 'deepseek-account', model: 'deepseek-flash' },
     }))
-    render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={directory}
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available directory={directory}
       load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
     const trigger = screen.getByRole('button', { name: '选择模型，当前 DeepSeek-V4.1-Flash · DeepSeek 账号' })
     expect(trigger.textContent).toBe('DeepSeek-V4.1-Flash · DeepSeek 账号')
@@ -257,7 +257,7 @@ describe('ModelSelect label slot', () => {
       ] },
     ]
     const directory = createSnapshotStore(state({ groups, current: { provider: 'trusted', model: 'same-model' } }))
-    render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={directory}
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available directory={directory}
       load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
     fireEvent.click(screen.getByRole('button', { name: /选择模型，当前/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: /^模型/ }))
@@ -327,8 +327,8 @@ describe('ModelSelect catalog badges', () => {
         models: [{ id: 'mirror-flash', name: 'DeepSeek-V4.1-Flash' }],
       }],
     })
-    render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={createSnapshotStore(badgedCollision)}
-      load={vi.fn()} resolveText={chinese} select={vi.fn()} t={t} />)
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available
+      directory={createSnapshotStore(badgedCollision)} load={vi.fn()} resolveText={chinese} select={vi.fn()} t={t} />)
     const trigger = screen.getByRole('button', { name: '选择模型，当前 DeepSeek-V4.1-Flash · DeepSeek' })
     expect(trigger.textContent).toBe('新 DeepSeek-V4.1-Flash · DeepSeek')
     fireEvent.click(trigger)
