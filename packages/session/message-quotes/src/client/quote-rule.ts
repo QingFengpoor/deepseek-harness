@@ -1,7 +1,7 @@
 /** Markdown blockquotes produce atomic quote nodes and decoded boundary separators. */
 import { messageQuoteRanges, quoteTextOf } from './quote-text.ts'
-import { parseQuoteAnnotation } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { QuoteAnnotation } from '@deepseek-ai/dsh-client-ui-primitives'
+import { parseQuoteAnnotation } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { QuoteAnnotation } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UserTextNode, UserTextRule } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {

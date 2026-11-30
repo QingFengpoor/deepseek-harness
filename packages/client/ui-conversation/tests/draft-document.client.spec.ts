@@ -9,7 +9,7 @@ import type { DraftReference, DraftSnapshot, Occurrence } from '../src/client/co
 import type {
   CommandClaim, DraftAttachmentId, InputTriggerController, PickOutcome, SubmitOutcome,
 } from '../src/client/contract/input.ts'
-import { formatAnnotatedQuoteText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { formatAnnotatedQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { parseStoredDraft, resolveDraftInput, snapshotDraft } from '../src/client/draft.ts'
 import { scanTextRefs } from '../src/client/input/decorations.ts'
 import { ReferenceChipNode } from '../src/client/input/editor/chip-node.tsx'
