@@ -15,6 +15,21 @@ interface Provider {
 }
 
 /**
+ * The winning provider of one target/id chain: the lowest shadowing rank.
+ * A loop rather than `Math.min(...keys)` keeps a long chain off the call stack
+ * and lets an invalid rank be rejected at registration instead of winning here.
+ * @param chain - providers registered for one target and id.
+ * @returns the provider that renders, or undefined for an empty chain.
+ */
+function lowestPriority(chain: Map<number, Provider>): Provider | undefined {
+  let winner: Provider | undefined
+  for (const provider of chain.values()) {
+    if (winner === undefined || provider.priority < winner.priority) winner = provider
+  }
+  return winner
+}
+
+/**
  * Whether a provider answered asynchronously. Unlike `instanceof Promise`, this
  * also holds for a Promise from another window, such as the answer of a
  * provider that runs in an isolated script realm.
@@ -53,6 +68,9 @@ export class MenuRegistry {
     if (this.disposed) throw new Error('Menu registry is disposed')
     const key = `${encodeURIComponent(input.target)}/${encodeURIComponent(input.id)}`
     const priority = input.priority ?? 0
+    if (!Number.isFinite(priority)) {
+      throw new TypeError(`Menu contribution priority must be a finite number: ${key}`)
+    }
     const chain = this.providers.get(key)
     if (chain?.has(priority) === true) {
       throw new Error(`Duplicate menu contribution: ${key} at priority ${priority}`)
@@ -92,7 +110,7 @@ export class MenuRegistry {
     // shadowing contributor that unloads is simply absent from the next
     // opening, which hands the id back to the shipped contribution.
     const providers = [...this.providers.values()]
-      .map(chain => chain.get(Math.min(...chain.keys())))
+      .map(chain => lowestPriority(chain))
       .filter((provider): provider is Provider => provider !== undefined && provider.kind === target.kind)
       .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
     const refresh = (): void => {

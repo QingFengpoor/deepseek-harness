@@ -176,6 +176,17 @@ describe('menu contribution lifecycle', () => {
     registry.dispose()
   })
 
+  it('rejects a non-finite priority without changing the winning contribution', () => {
+    const registry = new MenuRegistry(vi.fn())
+    registry.register({ id: 'archive', target: 'extension', order: 1, priority: 0, resolve: () => [{ id: 'a', label: 'Shipped' }] })
+    registry.register({ id: 'archive', target: 'extension', order: 1, priority: -1, resolve: () => [{ id: 'a', label: 'Shadow' }] })
+    expect(() => registry.register({
+      id: 'archive', target: 'extension', order: 1, priority: Number.NaN, resolve: () => [{ id: 'a', label: 'NaN' }],
+    })).toThrow('finite')
+    expect(registry.resolve(target).source.getSnapshot().map(item => item.label)).toEqual(['Shadow'])
+    registry.dispose()
+  })
+
   it('ignores disabled, submenu and unknown selections and reports an action rejection', async () => {
     const failed = vi.fn(), run = vi.fn(), registry = new MenuRegistry(failed)
     registry.register({ id: 'actions', target: 'extension', order: 0, resolve: () => [

@@ -96,8 +96,8 @@ export interface MenuContribution<K extends keyof ContextMenuTargetMap> {
   readonly order: number
   /**
    * Shadowing rank for this target and id, ascending, default 0. The lowest
-   * rank resolves and renders; registering another contribution at the same
-   * rank and id fails. A shadowing contributor that unloads hands the id back
+   * rank resolves and renders; a non-finite rank is rejected, and registering
+   * another contribution at the same rank and id fails. A shadowing contributor that unloads hands the id back
    * to the next lowest rank, so shipped actions return when a plugin goes away.
    */
   readonly priority?: number
