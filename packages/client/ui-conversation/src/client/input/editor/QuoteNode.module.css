@@ -5,6 +5,20 @@
   max-width: 100%;
 }
 
+/* The chip sets its comment beside the preview, not in the message text that
+   follows it: the preview's own min(80%, 300px) keeps a fifth of the inline
+   flow free, and the block around it grows to the whole quote, so both that
+   fifth and the unused remainder land between the quote and its comment. Cap
+   the block at the preview's ceiling and let the preview fill it. */
+.annotation > :has([data-quote-preview]) {
+  max-width: 300px;
+  min-width: 0;
+}
+
+.annotation [data-quote-preview] {
+  max-width: min(100%, 300px);
+}
+
 .seq {
   flex-shrink: 0;
   min-width: 16px;
