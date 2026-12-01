@@ -144,6 +144,38 @@ describe('menu contribution lifecycle', () => {
     registry.dispose()
   })
 
+  it('renders only the lowest priority of one target and id, and hands it back on unload', () => {
+    const shipped = vi.fn(() => [{ id: 'archive', label: 'Shipped archive' }])
+    const shadow = vi.fn(() => [{ id: 'archive', label: 'Settle and archive' }])
+    const registry = new MenuRegistry(vi.fn())
+    registry.register({ id: 'archive', target: 'extension', order: 600, resolve: shipped })
+    const remove = registry.register({ id: 'archive', target: 'extension', order: 600, priority: -1, resolve: shadow })
+    const first = registry.resolve(target)
+    expect(first.source.getSnapshot().map(item => item.id)).toEqual(['archive/archive'])
+    expect(first.source.getSnapshot()[0]?.label).toBe('Settle and archive')
+    expect(shipped).not.toHaveBeenCalled()
+    remove()
+    const second = registry.resolve(target)
+    expect(second.source.getSnapshot().map(item => item.id)).toEqual(['archive/archive'])
+    expect(second.source.getSnapshot()[0]?.label).toBe('Shipped archive')
+    expect(shipped).toHaveBeenCalledOnce()
+    registry.dispose()
+  })
+
+  it('rejects a duplicate at the same priority while another rank shadows and ordering survives', () => {
+    const registry = new MenuRegistry(vi.fn())
+    registry.register({ id: 'b', target: 'extension', order: 5, priority: 0, resolve: () => [{ id: 'action', label: 'B' }] })
+    registry.register({ id: 'b', target: 'extension', order: 5, priority: -1, resolve: () => [{ id: 'action', label: 'B shadow' }] })
+    expect(() => registry.register({ id: 'b', target: 'extension', order: 5, priority: -1, resolve: () => [] }))
+      .toThrow('Duplicate menu contribution')
+    registry.register({ id: 'a', target: 'extension', order: 10, resolve: () => [{ id: 'action', label: 'A' }] })
+    const menu = registry.resolve(target)
+    expect(menu.source.getSnapshot().map(item => `${item.id}:${item.label}`)).toEqual([
+      'b/action:B shadow', 'a/action:A',
+    ])
+    registry.dispose()
+  })
+
   it('ignores disabled, submenu and unknown selections and reports an action rejection', async () => {
     const failed = vi.fn(), run = vi.fn(), registry = new MenuRegistry(failed)
     registry.register({ id: 'actions', target: 'extension', order: 0, resolve: () => [
