@@ -1,0 +1,18 @@
+mode=broken node=v24.22.3
+install=/home/qizhuo/.local/opt/dsh-multiroot/2026-12-03
+profile=/tmp/dsh-timeline-verify/broken/home/profiles/web
+skipped bundles: dsh-session-live (Error: dsh: cannot resolve profile bundle "dsh-session-live" from the dsh installation or /tmp/dsh-timeline-verify/broke); dsh-session-cost-hover (Error: dsh: cannot resolve profile bundle "dsh-session-cost-hover" from the dsh installation or /tmp/dsh-timeline-verify); dsh-session-admin (Error: dsh: cannot resolve profile bundle "dsh-session-admin" from the dsh installation or /tmp/dsh-timeline-verify/brok); dsh-web-notify (Error: dsh: cannot resolve profile bundle "dsh-web-notify" from the dsh installation or /tmp/dsh-timeline-verify/broken/); dsh-session-retro (Error: dsh: cannot resolve profile bundle "dsh-session-retro" from the dsh installation or /tmp/dsh-timeline-verify/brok); dsh-opencode-session-header (Error: dsh: cannot resolve profile bundle "dsh-opencode-session-header" from the dsh installation or /tmp/dsh-timeline-v); dsh-thunderbird (Error: dsh: cannot resolve profile bundle "dsh-thunderbird" from the dsh installation or /tmp/dsh-timeline-verify/broken); dsh-recent-sessions (Error: dsh: cannot resolve profile bundle "dsh-recent-sessions" from the dsh installation or /tmp/dsh-timeline-verify/br); dsh-peer-message (Error: dsh: cannot resolve profile bundle "dsh-peer-message" from the dsh installation or /tmp/dsh-timeline-verify/broke); dsh-feedback-sessions (Error: dsh: cannot resolve profile bundle "dsh-feedback-sessions" from the dsh installation or /tmp/dsh-timeline-verify/); dsh-side-chat (Error: dsh: cannot resolve profile bundle "dsh-side-chat" from the dsh installation or /tmp/dsh-timeline-verify/broken/h)
+timeline entry: /tmp/dsh-timeline-verify/broken/home/profiles/web/node_modules/.pnpm/@deepseek-ai+dsh-timeline@0.2.3-alpha.3_@deepseek-ai+cordis@4.2.0-alpha.2_@deepseek-ai+_b87e6117d1b4e3e8a6f866432f246464/node_modules/@deepseek-ai/dsh-timeline/lib/index.js
+plugin dsh-session routes to: /tmp/dsh-timeline-verify/broken/home/profiles/web/node_modules/.pnpm/@deepseek-ai+dsh-timeline@0.2.3-alpha.3_@deepseek-ai+cordis@4.2.0-alpha.2_@deepseek-ai+_b87e6117d1b4e3e8a6f866432f246464/node_modules/@deepseek-ai/dsh-session
+PASS routing: plugin dsh-session -> installation copy — /tmp/dsh-timeline-verify/broken/home/profiles/web/node_modules/.pnpm/@deepseek-ai+dsh-timeline@0.2.3-alpha.3_@deepseek-ai+cordis@4.2.0-alpha.2_@deepseek-ai+_b87e6117d1b4e3e8a6f866432f246464/node_modules/@deepseek-ai/dsh-session
+plugin dsh-session entry: /tmp/dsh-timeline-verify/broken/home/profiles/web/node_modules/.pnpm/@deepseek-ai+dsh-session@0.2.3-alpha.3_@deepseek-ai+cordis@4.2.0-alpha.2_@deepseek-ai+d_35dcafca16c59c5a5a81b1d97d6d83ba/node_modules/@deepseek-ai/dsh-session/lib/index.js
+PASS identity: Session constructor duplicated (differs from host)
+session: timeline-verify-1796306364715
+append probe: TypeError: Receiver must be an instance of class Session |     at commitPluginRecord (file:///tmp/dsh-timeline-verify/broken/home/profiles/web/node_modules/.pnpm/@deepseek-ai+dsh-session@0.2.3-alpha.3_@deepseek-ai+cordis@4.2.0-alpha.2_@deepseek-ai+d_35dcafca16c59c5a5a81b1d97d6d83ba/node_modules/@deepseek-ai/dsh-session/lib/index.js:1830:57)
+PASS probe: ctx.timeline.append tree record — TypeError: Receiver must be an instance of class Session
+trees after flow: []
+PASS flow: writes blocked like production — 0 trees visible
+trees after reload: []
+PASS reload: no timeline records persisted — 0 trees
+
+5/5 checks passed
