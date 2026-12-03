@@ -1,0 +1,13 @@
+mode=fixed node=v24.22.3
+install=/home/qizhuo/.local/opt/dsh-multiroot/2026-12-03
+profile=/tmp/dsh-timeline-verify/fixed/home/profiles/web
+skipped bundles: (none)
+timeline entry: /tmp/dsh-timeline-verify/fixed/home/profiles/web/node_modules/@deepseek-ai/dsh-timeline/lib/index.js
+plugin dsh-session routes to: /home/qizhuo/.local/opt/dsh-multiroot/2026-12-03/packages/context/agent-instructions/node_modules/@deepseek-ai/dsh-session
+PASS routing: plugin dsh-session -> installation copy — /home/qizhuo/.local/opt/dsh-multiroot/2026-12-03/packages/context/agent-instructions/node_modules/@deepseek-ai/dsh-session
+plugin dsh-session entry: /home/qizhuo/.local/opt/dsh-multiroot/2026-12-03/packages/core/session/lib/index.js
+PASS identity: Session constructor unified with host
+session: timeline-verify-1796306953584
+history probe tree: {"isError":false,"content":[{"type":"text","text":"{\"activeTree\":\"tree-254a677e7d6cdac6\",\"trees\":[{\"id\":\"tree-254a677e7d6cdac6\",\"title\":\"Verify saved revisions\"}]}"}],"value":{"content":"{\"activeTree\":\"tree-254a677e7d6cdac6\",\"trees\":[{\"id\":\"tree-254a677e7d6cdac6\",\"title\":\"Verify saved revisions\"}]}"}}
+history probe add: {"isError":false,"content":[{"type":"text","text":"{\"tree\":\"tree-254a677e7d6cdac6\",\"progress\":{\"progress\":0,\"status\":\"pending\"},\"priorities\":[]}"}],"meta":{"timeline":{"version":1,"tree":"tree-254a677e7d6cdac6","title":"Verify saved revisions","branch":null,"at":1796306953618,"previousAt":null,"before":0,"after":0,"total":1,"tasks":[{"id":"check","title":"Verify restart","note":"Check recovery.","status":"pending","before":0,"after":0}]}},"value":{"receipt":{"version":1,"tree":"tre
+history probe done-update: {"isError":false,"content":[{"type":"text","text":"{\"tree\":\"tree-254a677e7d6cdac6\",\"progress\":{\"progress\":0.5,\"status\":\"active\"},\"priorities\":[]}"}],"meta":{"timeline":{"version":1,"tree":"tree-254a677e7d6cdac6","title":"Verify saved revisions","branch":null,"at":1796306953627,"previousAt":1796306953618,"before":0,"after":0.5,"total":1,"tasks":[{"id":"check","title":"Verify restart","note":"Restart check passed.","status":"active","before":0,"after":0.5}]}},"value":{"receipt":{"version":1,"tree":"tree-254a677e7d6cdac6","title":"Verify saved revisions","branch":null,"at":1796306953627,"previousAt":1796306953618,"before":0,"after":0.5,"total":1,"tasks":[{"id":"check","title":"Verify restart","note":"Restart check passed.","status":"active","before":0,"after":0.5}]},"content":"{
