@@ -91,9 +91,19 @@ node verify.mjs --expect broken --home /tmp/dsh-timeline-verify/broken/home --ro
 3. 桌面仓库 troubleshooting 文档及索引已提交于隔离 worktree `task/timeline-profile-doc`
    （提交 `8979cb6051638c7a2dfcc881d1d9eab388235203`），待集成者按部署线流程合入。
 
+## 重启后验收（2026-12-03 22:33，集成者执行重启后）
+
+- 集成者独立核查：`server.log` 中该 `TypeError` 为 0 次；profile 内 `dsh-session` 包目录为 0；
+  timeline 从 profile 根解析到真实目录；备份仍在。
+- 本会话实测：`timeline_tree start` 建树成功（`tree-b51f3c91cc800eb8`）；`timeline_tasks` 新增 3 个任务并
+  将 `verify-write` 更新为 done（进度 1/3）；`timeline_pull` 读回与写入一致。**写入链路恢复，验收通过。**
+- 原会话 `session-c735a3f9-ee58-4b32-a4cf-71bc38f19768` 的复测与状态回填由集成者单独通知，待其回报。
+- 备份 `node_modules.backup-20261203` 保留到两侧复测通过后再清理。
+
 ## 边界与未覆盖
 
-- 未修改运行中的宿主、运行构建或任何会话数据库；真实 profile 的 node_modules 已按授权重建，但尚未重启、切换或构建发布版本。
+- 未修改运行构建或任何会话数据库；真实 profile 的 node_modules 已按授权重建，宿主重启由集成者于 22:32 执行，
+  未切换运行时、未构建发布版本。
 - worktree 中 timeline 全量测试存在 136/399 既有失败（`ctx.timeline` 未注册、工具 isError 等），
   经 `git stash -u` 归因与本改动无关，属 fresh worktree 环境条件（缺 build:artifacts 生成物等）；
   本分支新增测试单独运行通过。`tsc -b packages/experimental/timeline` 在无关的
