@@ -26,12 +26,12 @@ DSH Web 宿主（0.2.3-alpha.3，运行构建 2026-12-03）的 Timeline 插件�
    peer 不落盘，import 经 interception 层拿到安装目录唯一副本；并明确「已安装的 profile 会保留其副本，
    宿主侧改动无法修复」——受支持的修复就是让 profile 内的重复副本消失，而非放宽类校验。
 
-## 修复方案
+## 修复与回归防护
 
-A. **环境修复（治本，需用户授权后执行）**：按 profile 自己的 lockfile 与设置重建 web profile 的
-   `node_modules`，清除陈旧 `.pnpm` 残留。重建后 `dsh-session` 在 profile 内不存在，timeline 的 peer import
-   经 interception 解析到安装目录唯一副本。`@deepseek-ai/dsh-session` 在 profile 锁文件中没有任何普通依赖边
-   （feishu 也不依赖它），hoisted 重装不会重新引入副本。
+ A. **环境修复（已执行）**：备份原 web profile `node_modules` 后，按 profile 自己的 lockfile 与设置重建；
+    清除了陈旧 `.pnpm` 残留。重建后 `dsh-session` 在 profile 内不存在，timeline 的 peer import
+    经 interception 解析到安装目录唯一副本。`@deepseek-ai/dsh-session` 在 profile 锁文件中没有任何普通依赖边
+    （feishu 也不依赖它），hoisted 重装不会重新引入副本。
 B. **回归钉板（本分支提交）**：`packages/experimental/timeline/tests/shared-host-runtimes.spec.ts`
    钉住 cordis / dsh-error / dsh-scope / dsh-session / dsh-tools 五个身份敏感运行时必须
    peer + 同版本 dev、绝不进入 dependencies（镜像 browser-use-runtime 的既有模式与归档笔记规则）。
@@ -69,24 +69,31 @@ node verify.mjs --expect broken --home /tmp/dsh-timeline-verify/broken/home --ro
 证明该行为在运行构建中正常，worktree 全量测试的失败不是另一处真实缺陷。
 
 证据文件（本目录 `evidence/timeline-dsh-session-identity/`）：`verify.mjs`、`broken.log`、`fixed.log`、
-`fixed-install.log`、`history-probe.log`。
+`fixed-install.log`、`history-probe.log`、`real-profile-rebuild.log`、`real-profile-fixed.log`。
 
-## 剩余步骤（等待用户明确授权）
+## 已执行的真实 profile 修复（2026-12-03 22:12）
 
-1. 备份真实 profile 的 `node_modules`（约 84 MB）→ `rm -rf node_modules` → 在
-   `~/.dsh-multiroot/profiles/web` 执行 `corepack pnpm install --prefer-offline`（普通 install，
-   不要 `--frozen-lockfile`：包清单的 `link:` 绝对写法与锁文件的相对写法会让 frozen 模式误判不一致）。
-2. 重建后核对：`find node_modules -maxdepth 6 -type d -name dsh-session -path '*@deepseek-ai*'` 为空；
-   `node_modules/@deepseek-ai/dsh-timeline` 为真实目录；`pnpm ls --depth 0` 与 lockfile 一致。
-3. 重启宿主（`dsh-web-restart`，会按活跃会话排队；重启会中断全部会话，须用户同意）。
-4. 重启后本会话验证 `timeline_tree` / `timeline_tasks` 可用；原会话按既有证据回填
+1. 已备份真实 profile 的 `node_modules`（约 84 MB）到
+   `~/.dsh-multiroot/profiles/web/node_modules.backup-20261203`。
+2. 已在 web profile 执行 `rm -rf node_modules && corepack pnpm install --prefer-offline`，退出码 0，约 605 ms。
+   注意不要使用 `--frozen-lockfile`：包清单的 `link:` 绝对写法与锁文件相对写法会被 pnpm 误判不一致。
+3. 已核对：`find node_modules -maxdepth 6 -type d -name dsh-session -path '*@deepseek-ai*'` 为空；
+   `node_modules/@deepseek-ai/dsh-timeline` 是真实目录；`pnpm ls --depth 0` 列出 16 个依赖；lockfile 无变化；
+   `skipping profile bundle` 计数为 0。
+4. 已对真实 profile 执行真实 resolver + Timeline 工具流的隔离验证，7/7 通过（详见 `real-profile-fixed.log`）。
+
+## 剩余步骤（由集成者协调）
+
+1. 重启宿主（`dsh-web-restart`，先 `--check-active`；有活跃会话按排队规则处理，不 `--force`）。用户明确要求重启交集成者协调。
+   当前运行进程仍缓存旧模块，重启前 Timeline 写入仍会失败。
+2. 重启后本会话验证 `timeline_tree` / `timeline_tasks` 可用；原会话按既有证据回填
    （`v2plan` 已批准实施、`v2` 已交付 1.1.7 并核对日常安装包与隔离实测包一致；初版独立审查与验收未闭合项保留原状态）。
-5. 将本修复经验写入项目 troubleshooting 索引（复用 `docs/troubleshooting/` 约定，选择桌面仓库或
-   DSH 源码仓库的对应目录，需与用户确认归属，不擅自写入根检出）。
+3. 桌面仓库 troubleshooting 文档及索引已提交于隔离 worktree `task/timeline-profile-doc`
+   （提交 `8979cb6051638c7a2dfcc881d1d9eab388235203`），待集成者按部署线流程合入。
 
 ## 边界与未覆盖
 
-- 未修改运行中的宿主、运行构建、真实 profile 或任何会话数据库；未重启、未切换、未构建发布版本。
+- 未修改运行中的宿主、运行构建或任何会话数据库；真实 profile 的 node_modules 已按授权重建，但尚未重启、切换或构建发布版本。
 - worktree 中 timeline 全量测试存在 136/399 既有失败（`ctx.timeline` 未注册、工具 isError 等），
   经 `git stash -u` 归因与本改动无关，属 fresh worktree 环境条件（缺 build:artifacts 生成物等）；
   本分支新增测试单独运行通过。`tsc -b packages/experimental/timeline` 在无关的
