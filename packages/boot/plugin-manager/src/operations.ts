@@ -292,6 +292,7 @@ function bundleComponentManifests(manifest: ProfileManifest, dir: string, anchor
  * untouched dependency never blocks an unrelated operation and stays denied at startup.
  * A denial before pnpm runs changes nothing; one after it restores the profile manifest and lockfile and reinstalls
  * the restored lockfile, while downloaded files stay in the pnpm store.
+ * Adds and removes target the profile workspace root when `pnpm-workspace.yaml` exists there.
  * @param context Launcher-owned profile and resolution locations.
  * @param args Pnpm arguments, before relative path anchoring.
  * @param options Output, activation and cancellation policy.
@@ -306,6 +307,11 @@ export async function runProfilePnpm(
   context: PackageOperationContext, args: readonly string[], options: PackageOperationOptions,
 ): Promise<PackageResult> {
   const dir = context.dir ?? resolveProfileDir(context.profile, context.home)
+  const command = args[0]
+  const workspaceArgs = existsSync(join(dir, 'pnpm-workspace.yaml'))
+    && (command === 'add' || command === 'remove')
+    && !args.some(argument => argument === '-w' || argument === '--workspace-root' || argument.startsWith('--workspace-root='))
+    ? [...args, '--workspace-root'] : args
   // Before any profile file is read: a recorded run that is still active may be rewriting them.
   const active = await activeRecordedRun(dir)
   const logRoot = join(dir, '.plugin-manager', 'logs')
@@ -363,8 +369,8 @@ export async function runProfilePnpm(
   const preflight: string[] = []
   const exemptions = readProfileVersionExemptions(dir)
   // The run's own registry flags, so the lookup asks the registry the installation will use.
-  const registryFlags = args.filter(argument => argument.startsWith('--registry='))
-  for (const raw of namedSpecs(args)) {
+  const registryFlags = workspaceArgs.filter(argument => argument.startsWith('--registry='))
+  for (const raw of namedSpecs(workspaceArgs)) {
     // A spec whose manifest cannot be read or validated is left to the run itself and to the check
     // after installation, which reports what it could not validate.
     try {
@@ -383,7 +389,7 @@ export async function runProfilePnpm(
   // run is killed: a lifecycle script outlives the pnpm process that started it.
   // The CLI keeps the caller's process group, so an interrupt still reaches it.
   const grouped = leadsOwnGroup(options.execution)
-  const child = execa(options.command ?? 'pnpm', [...options.args ?? [], ...args.map(arg => anchorPathSpec(arg, context.cwd))], {
+  const child = execa(options.command ?? 'pnpm', [...options.args ?? [], ...workspaceArgs.map(arg => anchorPathSpec(arg, context.cwd))], {
     cwd: dir, env: environment, extendEnv: false, reject: false,
     stdout: options.execution === 'cli' ? 'inherit' : 'pipe',
     stderr: options.execution === 'cli' ? 'inherit' : 'pipe',
