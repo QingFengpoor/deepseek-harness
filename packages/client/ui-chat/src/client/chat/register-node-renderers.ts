@@ -3,6 +3,7 @@ import { compactionRows } from './compaction-preview.ts'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { PerformanceUsageMode } from '../../chat-settings.ts'
 import type { ChatPresentationPolicy } from '../presentation-policy.ts'
+import type { TranscriptViewPolicy } from '../transcript-view.ts'
 import { NS } from '../locale.ts'
 import { AssistantNodeView, type AssistantNodeInjected } from './AssistantNodeView.tsx'
 import { sessionFilePath } from '../file-path.ts'
@@ -16,6 +17,7 @@ import { SystemPromptNodeView } from './SystemPromptRow.tsx'
 import { TurnProcessNodeView } from './TurnProcessNodeView.tsx'
 import { TurnTailNodeView } from './TurnTailNodeView.tsx'
 import { TurnTriggerNodeView } from './TurnTriggerNodeView.tsx'
+import type { InheritedHistoryNodeInjected } from './MessageItem.tsx'
 
 /**
  * Register this package's business renderers behind the keyed Chat Node seat.
@@ -29,6 +31,7 @@ export function registerChatNodeRenderers(
   ctx: Context,
   performanceUsage: ObservableSnapshot<PerformanceUsageMode>,
   presentation: ObservableSnapshot<ChatPresentationPolicy>,
+  transcriptView?: TranscriptViewPolicy,
 ): void {
   const injectCompaction = compactionRows(ctx)
   ctx.effect(() => ctx.slots.registerFactory({
@@ -79,8 +82,23 @@ export function registerChatNodeRenderers(
     { name: 'conversation.chat.node', key: 'manual-compaction', locale: NS, inject: injectCompaction }, ManualCompactionNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
     { name: 'conversation.chat.node', key: 'compaction', locale: NS, inject: injectCompaction }, CompactionNodeView))
-  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
-    { name: 'conversation.chat.node', key: 'inherited-history', locale: NS }, InheritedHistoryNodeView))
+  if (transcriptView === undefined) {
+    ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
+      { name: 'conversation.chat.node', key: 'inherited-history', locale: NS }, InheritedHistoryNodeView))
+  } else {
+    const policy = transcriptView
+    ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+      name: 'conversation.chat.node',
+      key: 'inherited-history',
+      locale: NS,
+      inject: (): InheritedHistoryNodeInjected => ({
+        hooks: { inheritedExpanded: policy.inheritedExpanded },
+        toggleInheritedHistory: () => {
+          policy.setInheritedExpanded(!policy.inheritedExpanded.getSnapshot())
+        },
+      }),
+    }, InheritedHistoryNodeView))
+  }
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(
     { name: 'conversation.chat.node', key: 'model-retry', locale: NS }, RetryNodeView))
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register(

@@ -70,6 +70,18 @@ export type LinkOpening = 'sidebar' | 'new-tab'
 /** Preserve the built-in browser for users without an explicit preference. */
 export const DEFAULT_LINK_OPENING: LinkOpening = 'sidebar'
 
+/** Field carrying how a seeded Session's inherited turns are displayed. */
+export const INHERITED_HISTORY_FIELD = 'inheritedHistory'
+
+/** Display choices for turns a Session inherited from its fork source. */
+export const INHERITED_HISTORY_MODES = ['collapse', 'hide', 'show'] as const
+
+/** How inherited turns are displayed. */
+export type InheritedHistoryMode = typeof INHERITED_HISTORY_MODES[number]
+
+/** Fold inherited turns into one expandable row when no preference is saved. */
+export const DEFAULT_INHERITED_HISTORY: InheritedHistoryMode = 'collapse'
+
 /** Durable Chat section shared by the Host schema and browser scope. */
 export interface ChatSettings {
   /** Work-details preference; absence uses the client default, and legacy saved values remain accepted. */
@@ -82,12 +94,15 @@ export interface ChatSettings {
   performanceUsage: PerformanceUsageMode
   /** Default destination for Chat HTTP(S) links. */
   linkOpening: LinkOpening
+  /** Display of turns inherited from a fork source; absence folds them into one row. */
+  inheritedHistory?: InheritedHistoryMode
 }
 
 /** Durable Chat schema; also the wire envelope the browser scope validates against. */
 export const ChatSettingsFields = {
   [COLLAPSE_TIMING_FIELD]: z.union([...COLLAPSE_TIMINGS]).default(DEFAULT_COLLAPSE_TIMING),
   [FOLDED_REPLIES_FIELD]: z.union([...FOLDED_REPLIES]).default(DEFAULT_FOLDED_REPLIES),
+  [INHERITED_HISTORY_FIELD]: z.union([...INHERITED_HISTORY_MODES]).default(DEFAULT_INHERITED_HISTORY),
   linkOpening: z.union(['sidebar', 'new-tab']).default(DEFAULT_LINK_OPENING),
   performanceUsage: z.union([...PERFORMANCE_USAGE_MODES]).default(DEFAULT_PERFORMANCE_USAGE),
   // Missing and unrecognized modes defer to the client's default.

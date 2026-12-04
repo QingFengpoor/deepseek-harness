@@ -3825,7 +3825,8 @@ describe('ChatView', () => {
       key: 'fixture:inherited-history', id: 'inherited-history', target: 'chat', kind: 'inherited-history',
       anchorSeq: 2, visibility: 'visible', location: { kind: 'session' }, data: {},
     }
-    const chat = new ChatSnapshotBuilder().replace({ nodes: [...base.nodes.values(), divider], timeline: base.timeline })
+    const chat = new ChatSnapshotBuilder(() => ({ mode: 'show', expanded: false }))
+      .replace({ nodes: [...base.nodes.values(), divider], timeline: base.timeline })
     const h = makeHarness({}, {}, chat)
     const view = render(<h.ChatView {...h.props} />)
     const separator = view.getByRole('separator', { name: '以上为继承的历史消息' })
@@ -3834,6 +3835,20 @@ describe('ChatView', () => {
     expect(inherited.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(separator.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(separator.querySelector('[data-icon="dsw-icon-branch-outline-regular"]')).not.toBeNull()
+  })
+
+  it('folds the inherited turns behind one expandable row by default', () => {
+    const base = chatSnapshotFixture({ nodes: [user(1, 'inherited question'), user(3, 'own question')] })
+    const divider: ChatNode<'inherited-history'> = {
+      key: 'fixture:inherited-history', id: 'inherited-history', target: 'chat', kind: 'inherited-history',
+      anchorSeq: 2, visibility: 'visible', location: { kind: 'session' }, data: {},
+    }
+    const chat = new ChatSnapshotBuilder().replace({ nodes: [...base.nodes.values(), divider], timeline: base.timeline })
+    const h = makeHarness({}, {}, chat)
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByText('inherited question')).toBeNull()
+    expect(view.getByText('own question')).not.toBeNull()
+    expect(view.getByRole('separator', { name: '以上为继承的历史消息' })).not.toBeNull()
   })
 
   it('disables fork when the indexed Turn has a later steering Node', () => {

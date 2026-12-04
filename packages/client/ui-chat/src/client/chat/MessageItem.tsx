@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InjectFace, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   DisclosureRow, IconBranchOutlineRegular, IconWarningOutlineRegular, IconWifiOffOutlineRegular, IconWifiOutlineRegular,
@@ -11,6 +12,7 @@ import type {
   ChatNodeOwnerProps, ChatNodeViewProps, ChatViewSlotProps, UserContentAttachment, UserContentData, UserContentInput,
 } from '../contract/slots.ts'
 import type { ModelRetryNode, TurnErrorNode, UserMessageNode } from '../contract/snapshot.ts'
+import { locationCoordinates } from '../conversation-nodes/common.ts'
 import { CommandStatusRow } from './CommandStatusRow.tsx'
 import { CompactionItem, type CompactionRowInjected } from './CompactionItem.tsx'
 import { ContextInjectionRow } from './ContextInjectionRow.tsx'
@@ -423,14 +425,61 @@ export const CompactionNodeView = memo(function CompactionNodeView({
   return <CompactionItem node={data} openCompaction={available ? openCompaction : undefined} t={t} />
 })
 
-/** Divider between a forked Session's inherited history and its own messages. */
-export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({ t }: ChatNodeViewProps<'inherited-history'>) {
+/** Registration-side inherited-turns disclosure face. */
+export interface InheritedHistoryNodeInjected {
+  hooks: {
+    /** Whether the folded row currently shows the inherited turns. */
+    inheritedExpanded: ObservableSnapshot<boolean>
+  }
+  /** Fold or expand the inherited turns. */
+  toggleInheritedHistory: () => void
+}
+
+/**
+ * Boundary between a forked Session's inherited history and its own messages.
+ * While folded it reads as one row that expands the inherited turns in place.
+ */
+export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
+  node, useChat, t, useInheritedExpanded, toggleInheritedHistory,
+}: ChatNodeViewProps<'inherited-history'> & Partial<InjectFace<InheritedHistoryNodeInjected>>) {
+  const expanded = useInheritedExpanded === undefined ? true : useInheritedExpanded(value => value)
+  const markerSeq = node.anchorSeq
+  // Count from every materialized node: the folded rows are absent from `order`.
+  const inheritedTurns = useChat((snapshot) => {
+    const turns = new Set<number>()
+    for (const candidate of snapshot.nodes.values()) {
+      if (candidate.anchorSeq >= markerSeq) continue
+      const { turn } = locationCoordinates(candidate.location)
+      if (turn !== undefined) turns.add(turn)
+    }
+    return turns.size
+  })
+  const toggle = toggleInheritedHistory
+  if (!expanded && toggle !== undefined) {
+    return (
+      <div className={css.inheritedHistoryRow} role="separator" aria-label={t('message.inheritedHistory')}>
+        <button
+          type="button"
+          className={css.inheritedHistoryToggle}
+          onClick={() => { toggle() }}
+        >
+          <IconBranchOutlineRegular className={css.inheritedHistoryIcon} />
+          <span className={css.inheritedHistoryLabel}>{t('message.inheritedHistoryCount', { count: inheritedTurns })}</span>
+        </button>
+      </div>
+    )
+  }
   return (
     <div className={css.inheritedHistoryRow} role="separator" aria-label={t('message.inheritedHistory')}>
       <span className={css.inheritedHistoryLine} aria-hidden />
-      <span className={css.inheritedHistoryCaption} aria-hidden>
-        <IconBranchOutlineRegular className={css.inheritedHistoryIcon} />
+      <span className={css.inheritedHistoryCaption}>
+        <IconBranchOutlineRegular className={css.inheritedHistoryIcon} aria-hidden />
         <span className={css.inheritedHistoryLabel}>{t('message.inheritedHistory')}</span>
+        {toggle === undefined ? null : (
+          <button type="button" className={css.inheritedHistoryToggle} onClick={() => { toggle() }}>
+            {t('message.inheritedHistoryFold')}
+          </button>
+        )}
       </span>
       <span className={css.inheritedHistoryLine} aria-hidden />
     </div>

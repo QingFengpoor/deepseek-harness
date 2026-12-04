@@ -353,3 +353,19 @@
   font-size: 12px;
   line-height: 15px;
 }
+
+.inheritedHistoryToggle {
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+.inheritedHistoryToggle:hover {
+  background: var(--dsw-alias-fill-secondary, rgba(127, 127, 127, 0.16));
+}

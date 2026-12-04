@@ -145,7 +145,7 @@ describe('Chat apply wiring', () => {
     expect(b.runtime.slots.entries('conversation.composer.dock').map(row => row.options.id))
       .toEqual(['activity', 'usage'])
     expect(b.runtime.slots.entries('settings.general.group.display.item').map(row => row.options.id))
-      .toEqual(['transcript-view', 'performance-usage'])
+      .toEqual(['transcript-view', 'inherited-history', 'performance-usage'])
     expect(b.runtime.slots.entries('settings.general.group.interaction.item').map(row => row.options.id))
       .toEqual(['composer-enter', 'link-opening'])
     expect(b.runtime.slots.spec('conversation.chat.markdown.fence')).toMatchObject({ kind: 'hoc', scope: 'session' })
@@ -256,7 +256,7 @@ describe('Chat apply wiring', () => {
       expect(hooks.transcriptView.getSnapshot()).toBe('standard')
       expect(hooks.collapseTiming.getSnapshot()).toBe('next-input')
       expect(b.runtime.slots.entries('settings.general.group.display.item').map(entry => entry.options.id))
-        .toEqual(['transcript-view', 'performance-usage'])
+        .toEqual(['transcript-view', 'inherited-history', 'performance-usage'])
 
       await b.chat.dispose()
       expect(b.runtime.slots.entries('settings.general.group.display.item').some(entry => entry.options.id === 'transcript-view')).toBe(false)
@@ -270,7 +270,7 @@ describe('Chat apply wiring', () => {
       expect(remountedHooks.transcriptView.getSnapshot()).toBe('standard')
       expect(b.chatSettings.set).toHaveBeenCalledExactlyOnceWith('collapseTiming', 'next-input')
       expect(b.runtime.slots.entries('settings.general.group.display.item').map(entry => entry.options.id))
-        .toEqual(['transcript-view', 'performance-usage'])
+        .toEqual(['transcript-view', 'inherited-history', 'performance-usage'])
     } finally {
       await b.runtime.dispose()
     }

@@ -36,6 +36,8 @@ import { sessionFilePath } from './file-path.ts'
 import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
+import type { InheritedHistoryDisplay } from './conversation-nodes/chat-snapshot-builder.ts'
+import { InheritedHistoryRow, type InheritedHistoryRowInjected } from './settings/InheritedHistoryRow.tsx'
 import { UserContent } from './chat/UserContent.tsx'
 import { ActivityPill, UsagePill } from './chat/StatsPills.tsx'
 import { registerConversationNodes } from './conversation-nodes/register.ts'
@@ -95,6 +97,8 @@ export function apply(ctx: Context): void {
   // that newer hold alone.
   const quotaNoticeHolds = new Set<symbol>()
   const chatSources = new WeakMap<SessionBinding, ObservableSnapshot<ChatSnapshot>>()
+  /** Live bindings with a Chat source; a WeakMap alone cannot be enumerated for a display rebuild. */
+  const activeChatBindings = new Set<SessionBinding>()
   const quotaSubscriptions = new Set<() => Promise<void>>()
   ctx.effect(() => async () => {
     await Promise.all([...quotaSubscriptions].map(dispose => dispose()))
@@ -136,6 +140,7 @@ export function apply(ctx: Context): void {
           stopRetained()
           stopEvents?.()
           chatSources.delete(binding)
+          activeChatBindings.delete(binding)
           quotaSubscriptions.delete(dispose)
         }
       }, 'ui-chat: Provider binding quota notices')
@@ -146,10 +151,13 @@ export function apply(ctx: Context): void {
         subscribe: listener => target.subscribe(listener),
       }
       chatSources.set(binding, source)
+      activeChatBindings.add(binding)
     }
     return source
   }
-  registerConversationNodes(ctx)
+  // Late-bound so the Chat builder can read the display policy created below.
+  let inheritedDisplay: () => InheritedHistoryDisplay = () => ({ mode: 'collapse', expanded: false })
+  registerConversationNodes(ctx, () => inheritedDisplay())
   ctx.uiSession.provide({
     hooks: ['chat'],
     resolve: binding => ({ hooks: { chat: chatSource(binding) } }),
@@ -188,11 +196,28 @@ export function apply(ctx: Context): void {
     }, LinkOpeningRow))
   })
   const transcriptView = new TranscriptViewPolicy(chatSettings, 'dshDesktop' in globalThis ? 'standard' : DEFAULT_TRANSCRIPT_VIEW_MODE)
+  inheritedDisplay = () => ({
+    mode: transcriptView.inheritedHistory.getSnapshot(),
+    expanded: transcriptView.inheritedExpanded.getSnapshot(),
+  })
+  ctx.effect(() => {
+    const rebuild = (): void => {
+      for (const binding of activeChatBindings) {
+        try { ctx.uiConversation.binding(binding).rebuild?.() } catch (failure) {
+          // A Session torn down mid-rebuild is already gone; the next binding rebuilds on demand.
+          void failure
+        }
+      }
+    }
+    const stopMode = transcriptView.inheritedHistory.subscribe(rebuild)
+    const stopExpanded = transcriptView.inheritedExpanded.subscribe(rebuild)
+    return () => { stopMode(); stopExpanded() }
+  }, 'ui-chat: inherited-turns display')
   const presentation = derivePresentationPolicy(transcriptView.mode, transcriptView.collapseTiming, transcriptView.foldedReplies)
   const performancePolicy = new PerformanceUsagePolicy(chatSettings)
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
-  registerChatNodeRenderers(ctx, performanceUsage, presentation)
+  registerChatNodeRenderers(ctx, performanceUsage, presentation, transcriptView)
   ctx.slots.registerFactory({
     name: 'conversation.chat.user.content', scope: 'session', locale: NS,
     children: { 'conversation.chat.user.images': { kind: 'single', scope: 'session' } },
@@ -225,6 +250,17 @@ export function apply(ctx: Context): void {
       setFoldedReplies: (replies) => { transcriptView.setFoldedReplies(replies) },
     }),
   }, TranscriptViewRow))
+
+  ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+    name: 'settings.general.group.display.item',
+    id: 'inherited-history',
+    order: 13,
+    locale: NS,
+    inject: (): InheritedHistoryRowInjected => ({
+      hooks: { inheritedHistory: transcriptView.inheritedHistory },
+      setInheritedHistory: (mode) => { transcriptView.setInheritedHistory(mode) },
+    }),
+  }, InheritedHistoryRow))
 
   const connectionState = (ctx.get('connection') as ConnectionHandle).state
   const nodeSources = (binding: SessionBinding): Pick<ChatViewInjected, 'keyedHooks'> => {

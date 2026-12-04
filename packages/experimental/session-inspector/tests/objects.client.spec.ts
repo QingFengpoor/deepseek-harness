@@ -76,7 +76,7 @@ it('navigates Group snapshots, Group Data, and named member parts through their 
   const views = { get: () => chat, grouped: () => groups } as ConversationSnapshot['views']
   const snapshot = createSnapshotStore<ConversationSnapshot>({ views, activeTargets: new Set(['chat']) })
   const model = new ChatNodeModel({ snapshot, openTurn: createSnapshotStore<number | undefined>(1),
-    activate: vi.fn(), target: () => { throw new Error('unused') } })
+    activate: vi.fn(), rebuild: vi.fn(), target: () => { throw new Error('unused') } })
   const objects = model.objects('group-object-session' as SessionId)
   const groupReference = objects.reference(group)!
   const dataReference = objects.reference(group.data)!
