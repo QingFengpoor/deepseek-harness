@@ -1,16 +1,24 @@
 /** Inherited-turn display filtering for seeded Sessions. */
 import { describe, expect, it } from 'vitest'
 import type { ChatConversationViewNode } from '@deepseek-ai/dsh-client-ui-chat/client'
+import type { TurnLocation } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { displayedChatNodes } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
 
-function turnNode(seq: number, turn: number): ChatConversationViewNode {
+function turn(index: number): TurnLocation {
+  return {
+    turn: index, start: undefined, end: undefined, status: 'closed', steps: [],
+    data: { get: () => undefined, source: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) },
+  }
+}
+
+function turnNode(seq: number, turnIndex: number): ChatConversationViewNode {
   return {
     key: `user:${String(seq)}`,
     id: String(seq),
     target: 'chat',
     kind: 'user',
     anchorSeq: seq,
-    location: { kind: 'turn', turn: { turn } },
+    location: { kind: 'turn', turn: turn(turnIndex) },
     visibility: 'visible',
     data: {
       kind: 'user',
