@@ -11,6 +11,7 @@ import {
 import type {
   ChatNodeOwnerProps, ChatNodeViewProps, ChatViewSlotProps, UserContentAttachment, UserContentData, UserContentInput,
 } from '../contract/slots.ts'
+import type { InheritedHistoryMode } from '../../chat-settings.ts'
 import type { ModelRetryNode, TurnErrorNode, UserMessageNode } from '../contract/snapshot.ts'
 import { locationCoordinates } from '../conversation-nodes/common.ts'
 import { CommandStatusRow } from './CommandStatusRow.tsx'
@@ -430,6 +431,8 @@ export interface InheritedHistoryNodeInjected {
   hooks: {
     /** Whether the folded row currently shows the inherited turns. */
     inheritedExpanded: ObservableSnapshot<boolean>
+    /** Saved display choice; `show` keeps the plain divider and offers no fold. */
+    inheritedHistory: ObservableSnapshot<InheritedHistoryMode>
   }
   /** Fold or expand the inherited turns. */
   toggleInheritedHistory: () => void
@@ -440,8 +443,9 @@ export interface InheritedHistoryNodeInjected {
  * While folded it reads as one row that expands the inherited turns in place.
  */
 export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
-  node, useChat, t, useInheritedExpanded, toggleInheritedHistory,
+  node, useChat, t, useInheritedExpanded, useInheritedHistory, toggleInheritedHistory,
 }: ChatNodeViewProps<'inherited-history'> & Partial<InjectFace<InheritedHistoryNodeInjected>>) {
+  const mode = useInheritedHistory === undefined ? 'show' : useInheritedHistory(value => value)
   const expanded = useInheritedExpanded === undefined ? true : useInheritedExpanded(value => value)
   const markerSeq = node.anchorSeq
   // Count from every materialized node: the folded rows are absent from `order`.
@@ -454,7 +458,8 @@ export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
     }
     return turns.size
   })
-  const toggle = toggleInheritedHistory
+  // Only the fold mode offers a disclosure; `show` keeps this row a plain divider.
+  const toggle = mode === 'show' ? undefined : toggleInheritedHistory
   if (!expanded && toggle !== undefined) {
     return (
       <div className={css.inheritedHistoryRow} role="separator" aria-label={t('message.inheritedHistory')}>

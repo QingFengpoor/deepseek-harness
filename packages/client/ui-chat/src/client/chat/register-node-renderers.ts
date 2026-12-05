@@ -92,7 +92,7 @@ export function registerChatNodeRenderers(
       key: 'inherited-history',
       locale: NS,
       inject: (): InheritedHistoryNodeInjected => ({
-        hooks: { inheritedExpanded: policy.inheritedExpanded },
+        hooks: { inheritedExpanded: policy.inheritedExpanded, inheritedHistory: policy.inheritedHistory },
         toggleInheritedHistory: () => {
           policy.setInheritedExpanded(!policy.inheritedExpanded.getSnapshot())
         },
