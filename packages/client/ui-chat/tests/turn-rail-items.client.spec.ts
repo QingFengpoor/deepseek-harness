@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it } from 'vitest'
-import { mergeTurnRailItems } from '../src/client/chat/turn-rail-items.ts'
+import { countOutlineTurnsBefore, mergeTurnRailItems } from '../src/client/chat/turn-rail-items.ts'
 import type { TurnNavigationItem } from '../src/client/contract/snapshot.ts'
 
 function loadedItem(turn: number, prompt = `p${String(turn)}`, response = `r${String(turn)}`): TurnNavigationItem {
@@ -73,5 +73,35 @@ describe('mergeTurnRailItems', () => {
       { turn: 3, prompt: '', response: '', anchor: { kind: 'unloaded', seq: 4 } },
       { turn: 6, prompt: 'kept', response: '', anchor: { kind: 'unloaded', seq: 7 } },
     ])
+  })
+})
+
+describe('countOutlineTurnsBefore', () => {
+  it('counts every outline Turn that starts before the boundary, not just the loaded page', () => {
+    const outline = [
+      { turn: 1, seq: 0 }, { turn: 2, seq: 5 }, { turn: 3, seq: 9 },
+      { turn: 10, seq: 60 }, { turn: 11, seq: 70 },
+    ]
+    expect(countOutlineTurnsBefore(outline, 80)).toBe(5)
+    expect(countOutlineTurnsBefore(outline, 60)).toBe(3)
+  })
+
+  it('excludes a Turn starting exactly at the boundary', () => {
+    expect(countOutlineTurnsBefore([{ turn: 1, seq: 0 }, { turn: 2, seq: 9 }], 9)).toBe(1)
+  })
+
+  it('returns zero without an outline so the caller can fall back', () => {
+    expect(countOutlineTurnsBefore(undefined, 10)).toBe(0)
+    expect(countOutlineTurnsBefore(null, 10)).toBe(0)
+    expect(countOutlineTurnsBefore({ not: 'an array' }, 10)).toBe(0)
+    expect(countOutlineTurnsBefore([], 10)).toBe(0)
+  })
+
+  it('ignores malformed entries and de-duplicates a repeated Turn', () => {
+    const outline = [
+      { turn: 1, seq: 0 }, { turn: 1, seq: 2 },
+      { turn: 'x', seq: 1 }, { turn: 2, seq: 'y' }, { turn: -1, seq: 0 }, null,
+    ]
+    expect(countOutlineTurnsBefore(outline, 10)).toBe(1)
   })
 })

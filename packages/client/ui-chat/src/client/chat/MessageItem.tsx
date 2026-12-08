@@ -14,6 +14,7 @@ import type {
 import type { InheritedHistoryMode } from '../../chat-settings.ts'
 import type { ModelRetryNode, TurnErrorNode, UserMessageNode } from '../contract/snapshot.ts'
 import { locationCoordinates } from '../conversation-nodes/common.ts'
+import { countOutlineTurnsBefore } from './turn-rail-items.ts'
 import { CommandStatusRow } from './CommandStatusRow.tsx'
 import { CompactionItem, type CompactionRowInjected } from './CompactionItem.tsx'
 import { ContextInjectionRow } from './ContextInjectionRow.tsx'
@@ -443,13 +444,15 @@ export interface InheritedHistoryNodeInjected {
  * While folded it reads as one row that expands the inherited turns in place.
  */
 export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
-  node, useChat, t, useInheritedExpanded, useInheritedHistory, toggleInheritedHistory,
+  node, useChat, useProjection, t, useInheritedExpanded, useInheritedHistory, toggleInheritedHistory,
 }: ChatNodeViewProps<'inherited-history'> & Partial<InjectFace<InheritedHistoryNodeInjected>>) {
   const mode = useInheritedHistory === undefined ? 'show' : useInheritedHistory(value => value)
   const expanded = useInheritedExpanded === undefined ? true : useInheritedExpanded(value => value)
   const markerSeq = node.anchorSeq
-  // Count from every materialized node: the folded rows are absent from `order`.
-  const inheritedTurns = useChat((snapshot) => {
+  // The host outline covers the whole log; the loaded window may hold only part of the inherited Turns.
+  const outlineTurns = useProjection('turnOutline', outline => countOutlineTurnsBefore(outline, markerSeq))
+  // Fall back to the loaded window when the outline is absent or malformed.
+  const loadedTurns = useChat((snapshot) => {
     const turns = new Set<number>()
     for (const candidate of snapshot.nodes.values()) {
       if (candidate.anchorSeq >= markerSeq) continue
@@ -458,6 +461,7 @@ export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
     }
     return turns.size
   })
+  const inheritedTurns = outlineTurns > 0 ? outlineTurns : loadedTurns
   // Only the fold mode offers a disclosure; `show` keeps this row a plain divider.
   const toggle = mode === 'show' ? undefined : toggleInheritedHistory
   if (!expanded && toggle !== undefined) {

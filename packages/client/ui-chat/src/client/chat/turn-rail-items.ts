@@ -87,3 +87,21 @@ export function mergeTurnRailItems(
   if (byTurn.size === 0) return EMPTY_ITEMS
   return [...byTurn.values()].sort((left, right) => left.turn - right.turn)
 }
+
+/**
+ * Count the Turns the host outline places before one boundary seq. The outline
+ * covers the whole log, so this survives a first page that loads only part of
+ * the inherited history.
+ * @param outline - `turnOutline` projection value, treated as wire data.
+ * @param boundarySeq - inherited marker seq; Turns starting before it are inherited.
+ * @returns distinct inherited Turn count.
+ */
+export function countOutlineTurnsBefore(outline: unknown, boundarySeq: number): number {
+  const turns = new Set<number>()
+  for (const raw of outlineEntries(outline)) {
+    const entry = outlineEntry(raw)
+    if (entry === undefined || entry.seq >= boundarySeq) continue
+    turns.add(entry.turn)
+  }
+  return turns.size
+}
