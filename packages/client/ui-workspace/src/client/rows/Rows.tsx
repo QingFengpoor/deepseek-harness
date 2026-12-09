@@ -15,7 +15,7 @@ import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   HoverCard, IconArchiveOutlineRegular, IconChevronDownOutlineRegular, MarqueeText,
   IconFolderCloseRegular, IconFolderOpenRegular,
-  IconNewChatOutlineRegular, IconPinFillRegular,
+  IconNewChatOutlineRegular, IconPinFillRegular, IconPinOutlineRegular,
   IconTriangleRightFillRegular, IconUnarchiveOutlineRegular, Menu, relativeTime, StateDot, Tooltip, useHoverMarquee, useRowDragPreview,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
@@ -141,6 +141,9 @@ type ProjectRowItemProps = {
   onCreate: (rootPath?: string) => void
   /** Present only for real Workspace rows in the grouped view. */
   drag?: WorkspaceRowDragProps | undefined
+  pinned?: boolean
+  /** Browser-local preference for a registered Workspace. */
+  togglePin?: (() => void) | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
   t: RowTranslate
@@ -165,6 +168,8 @@ interface ProjectRowActions {
  * @param props.onToggle - expand/collapse the group.
  * @param props.onCreate - start a frontend Session inside the given Workspace.
  * @param props.drag - optional workspace-row drag wiring.
+ * @param props.pinned - whether the Workspace leads ordinary siblings in this browser.
+ * @param props.togglePin - toggle this Workspace's browser-local pin.
  * @param props.home - host account home for POSIX hover-path abbreviation.
  * @param props.t - the browser root's locale seat.
  * @returns the row element.
@@ -195,7 +200,7 @@ function WorkspaceProjectRow({ workspaceId, ...props }: ProjectRowItemProps & { 
 }
 
 function ProjectRow({
-  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, home, newShortcut, t, actions,
+  group, containsCurrentDescendant = false, onToggle, drag: offeredDrag, pinned = false, togglePin, home, newShortcut, t, actions,
   renderFactorySlot, useContextMenuOpener, useContextMenu,
 }: Omit<ProjectRowItemProps, 'onCreate'> & { actions: ProjectRowActions }) {
   const { getTriggerProps } = useContextMenu()
@@ -276,6 +281,20 @@ function ProjectRow({
           )}
         </span>
       </span>
+      {togglePin !== undefined && (
+        <Tooltip label={t(pinned ? 'actions.unpinWorkspace' : 'actions.pinWorkspace', { name: label })}
+          side="bottom" align="end" delayMs={500} portal>
+          <button
+            type="button"
+            className={clsx(css.iconButton, css.workspacePin)}
+            aria-label={t(pinned ? 'actions.unpinWorkspace' : 'actions.pinWorkspace', { name: label })}
+            aria-pressed={pinned}
+            onClick={(e) => { e.stopPropagation(); togglePin() }}
+          >
+            {pinned ? <IconPinFillRegular size={14} /> : <IconPinOutlineRegular size={14} />}
+          </button>
+        </Tooltip>
+      )}
       <span className={css.rowActions}>
         {workspaceMenuTarget !== undefined && (
           renderFactorySlot('contextMenu.button', {

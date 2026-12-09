@@ -8,6 +8,7 @@
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { reconcileManualOrder, type ArchivedFilter, type SessionRowState } from './tree.ts'
 
 /** Browser-local order account for the hierarchy-free flat Session list. */
@@ -30,6 +31,8 @@ type WorkspaceViewState = {
   archivedFilter?: ArchivedFilter
   /** Multi-root patch: sort groups by their newest Session; omitted (false) keeps registry order. */
   groupsByActive?: boolean
+  /** Browser-local Workspace pins, newest first. Older snapshots omit this. */
+  pinnedWorkspaceIds?: WorkspaceId[]
 }
 
 type SessionOrderSource = {
@@ -77,6 +80,7 @@ type WorkspaceViewActions = {
   setArchivedFilter: (draft: WorkspaceViewState, filter: ArchivedFilter) => void
   /** Multi-root patch: group ordering choice. */
   setGroupsByActive: (draft: WorkspaceViewState, active: boolean) => void
+  toggleWorkspacePin: (draft: WorkspaceViewState, workspaceId: WorkspaceId) => void
 }
 
 /** Copy read-only projections into the persisted mutable store representation. */
@@ -99,6 +103,7 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       sessionOrderByAccount: {},
       archivedFilter: 'default',
       groupsByActive: false,
+      pinnedWorkspaceIds: [],
     }),
     persist: 'dsh.workspace.view.v5',
     actions: {
@@ -150,6 +155,12 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       },
       setArchivedFilter: (d, filter: ArchivedFilter) => { d.archivedFilter = filter },
       setGroupsByActive: (d, active) => { d.groupsByActive = active },
+      toggleWorkspacePin: (d, workspaceId) => {
+        const pins = d.pinnedWorkspaceIds ?? []
+        d.pinnedWorkspaceIds = pins.includes(workspaceId)
+          ? pins.filter(id => id !== workspaceId)
+          : [workspaceId, ...pins]
+      },
     },
   })
 }

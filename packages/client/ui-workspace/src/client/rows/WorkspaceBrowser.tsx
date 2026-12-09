@@ -284,8 +284,10 @@ type SessionTreeProps = Pick<
   list: SessionListState
   /** Host account home for POSIX hover-path abbreviation. */
   home?: string | undefined
-  /** Workspaces in Host group order with browser-projected Session order. */
+  /** Workspaces in display order with browser-projected Session order. */
   workspaces: readonly WorkspaceView[]
+  pinnedWorkspaces: ReadonlySet<WorkspaceId>
+  toggleWorkspacePin: (workspaceId: WorkspaceId) => void
   /** Browser-projected order for Sessions outside every Workspace. */
   ungroupedSessionIds: readonly SessionId[]
   /** Whether the current Workspace stream has a complete Host baseline. */
@@ -335,7 +337,7 @@ function SessionTree({
   workspaceReady, animationResetKey, usePanelInfo, useSessionAccess, useWorkspaceAccess,
   onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
-  insertWorkspaceBefore,
+  insertWorkspaceBefore, pinnedWorkspaces, toggleWorkspacePin,
   nestWorkspaces, groupExpansion, setGroupExpanded,
   setSessionOrder, home, t,
   revealSessionId, onSessionRevealed, shortcuts,
@@ -452,8 +454,10 @@ function SessionTree({
     if (workspaceDropCommitted.current) return
     workspaceDropCommitted.current = true
     setWorkspaceDrag(null)
+    if (pinnedWorkspaces.has(activeDrag.workspaceId) || pinnedWorkspaces.has(over.id)) return
     const owner = parents.get(activeDrag.workspaceId)
-    const siblings = workspaces.filter(workspace => parents.get(workspace.workspaceId) === owner)
+    const siblings = workspaces.filter(({ workspaceId }) =>
+      parents.get(workspaceId) === owner && !pinnedWorkspaces.has(workspaceId))
     const rowIndex = siblings.findIndex(workspace => workspace.workspaceId === over.id)
     if (rowIndex === -1) return
     const anchor = over.half === 'before' ? over.id : siblings[rowIndex + 1]?.workspaceId
@@ -462,7 +466,7 @@ function SessionTree({
     const anchorIndex = anchor === undefined
       ? siblings.length
       : siblings.findIndex(workspace => workspace.workspaceId === anchor)
-    if (sourceIndex !== -1 && (anchorIndex === sourceIndex || anchorIndex === sourceIndex + 1)) return
+    if (sourceIndex === -1 || anchorIndex === sourceIndex || anchorIndex === sourceIndex + 1) return
     insertWorkspaceBefore(activeDrag.workspaceId, anchor).catch((reason: unknown) => {
       console.warn('workspace reorder rejected:', reason)
     })
@@ -489,8 +493,10 @@ function SessionTree({
   const rowKeys: string[] = groups.length === 0 ? ['empty'] : []
   const renderGroup = (group: GroupNode, depth: number): ReactNode => {
     const workspaceId = group.workspaceId
+    const pinned = workspaceId !== undefined && pinnedWorkspaces.has(workspaceId)
     const children = childrenByParent.get(group.key) ?? []
-    const compatibleDrag = workspaceDrag !== null && parents.get(workspaceDrag.workspaceId) === parents.get(group.key)
+    const compatibleDrag = !pinned && workspaceDrag !== null
+      && parents.get(workspaceDrag.workspaceId) === parents.get(group.key)
     const watermark = sessionWatermarks[group.key] ?? SESSION_WATERMARK_BASE
     const collapsed = watermarkRows(group.sessions, baselines.get(group.key) ?? SESSION_WATERMARK_BASE)
     const visible = watermarkRows(group.sessions, watermark)
@@ -503,7 +509,7 @@ function SessionTree({
     const workspaceMarker = workspaceId !== undefined && workspaceDrag?.over?.id === workspaceId
       ? workspaceDrag.over.half
       : null
-    const workspaceDragProps = workspaceId === undefined ? undefined : {
+    const workspaceDragProps = workspaceId === undefined || pinned ? undefined : {
       start: () => {
         workspaceDropCommitted.current = false
         setWorkspaceDrag({ workspaceId, over: null })
@@ -545,7 +551,7 @@ function SessionTree({
           ? undefined
           : (e) => {
             e.preventDefault()
-            if (hoverWorkspace === undefined && parents.get(group.key) !== undefined) return
+            if (!pinned && hoverWorkspace === undefined && parents.get(group.key) !== undefined) return
             e.stopPropagation()
             if (hoverWorkspace === undefined) {
               e.dataTransfer.dropEffect = 'none'
@@ -559,7 +565,7 @@ function SessionTree({
           ? undefined
           : (e) => {
             e.preventDefault()
-            if (dropWorkspace === undefined && parents.get(group.key) !== undefined) return
+            if (!pinned && dropWorkspace === undefined && parents.get(group.key) !== undefined) return
             e.stopPropagation()
             if (dropWorkspace === undefined) {
               workspaceDropCommitted.current = true
@@ -589,6 +595,8 @@ function SessionTree({
             }
           }}
           drag={workspaceDragProps}
+          pinned={pinned}
+          togglePin={workspaceId === undefined ? undefined : () => { toggleWorkspacePin(workspaceId) }}
         />
         {childRows.length > 0 && (
           <div role="group">
@@ -995,6 +1003,8 @@ export function WorkspaceBrowser({
   // without the field; they read as the default hide-archived view.
   const archivedFilter = useStore(s => s.archivedFilter ?? 'default')
   const groupsByActive = useStore(s => s.groupsByActive ?? false)
+  const pinnedWorkspaceIds = useStore(s => s.pinnedWorkspaceIds)
+  const pinnedWorkspaces = useMemo(() => new Set(pinnedWorkspaceIds), [pinnedWorkspaceIds])
   const groupExpansion = useStore(s => s.groupExpansion)
   const sessionOrderByAccount = useStore(s => s.sessionOrderByAccount)
   // Archived sessions are not openable: the row stays visible under the
@@ -1039,7 +1049,7 @@ export function WorkspaceBrowser({
   // Multi-root patch: "group by active" reorders only what is rendered; the
   // registry display order (and the workspace drag that writes it) is untouched.
   // Array.prototype.sort is stable, so ties keep registry order.
-  const orderedGroups = useMemo(() => {
+  const groupsByDisplayOrder = useMemo(() => {
     if (!groupsByActive) return orderedWorkspaces
     const archived = new Set(archivedSessionIds)
     // The trailing blank holds the latest write timestamp of its Workspace, so
@@ -1055,6 +1065,18 @@ export function WorkspaceBrowser({
     }
     return [...orderedWorkspaces].sort((a, b) => newestOf(b.sessionIds) - newestOf(a.sessionIds))
   }, [archivedSessionIds, groupsByActive, list.byId, orderedWorkspaces])
+  const orderedGroups = useMemo(() => {
+    if (pinnedWorkspaces.size === 0) return groupsByDisplayOrder
+    const byId = new Map(groupsByDisplayOrder.map(workspace => [workspace.workspaceId, workspace]))
+    const pinned: WorkspaceView[] = []
+    for (const id of pinnedWorkspaces) {
+      const workspace = byId.get(id)
+      if (workspace === undefined) continue
+      pinned.push(workspace)
+      byId.delete(id)
+    }
+    return [...pinned, ...byId.values()]
+  }, [groupsByDisplayOrder, pinnedWorkspaces])
   const orderedUngroupedSessionIds = useMemo(() => {
     const baseOrder = orderBy === 'updated'
       ? orderByRecency(ungroupedMemberIds, list.byId)
@@ -1653,6 +1675,8 @@ export function WorkspaceBrowser({
                 renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
                 useContextMenuOpener={useContextMenuOpener}
                 workspaces={orderedGroups}
+                pinnedWorkspaces={pinnedWorkspaces}
+                toggleWorkspacePin={actions.toggleWorkspacePin}
                 ungroupedSessionIds={orderedUngroupedSessionIds}
                 workspaceReady={workspaceReady}
                 nestWorkspaces={groupBy === 'workspace-tree'}
