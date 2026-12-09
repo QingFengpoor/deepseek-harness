@@ -322,8 +322,15 @@
 
 @media (hover: hover) {
   .projectRow:hover .rowActions,
+  :global(html[data-input-modality='keyboard']) .projectRow:focus-within .rowActions,
   .searchResultRow:hover .rowActions {
     display: inline-flex;
+  }
+
+  /* Keep the resting pin in the tab order so focus can reveal it. */
+  .projectRow:not(:hover) .workspacePin[aria-pressed='false']:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
