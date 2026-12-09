@@ -388,20 +388,28 @@ describe('WorkspaceBrowser', () => {
   it('prunes deleted Workspace view state only after the Workspace baseline is ready', async () => {
     const pending = {
       ...workspaceState([]),
-      phase: 'pending' as const,
       state: 'loading' as const,
     }
-    const b = mount({ useWorkspaces: hook(pending) })
+    const b = mount({ useWorkspaces: hook({ ...pending, phase: 'pending' }) })
     act(() => {
       b.store.actions.setGroupExpanded('deleted', true)
       b.store.actions.setSessionOrder('deleted', ['session'], {})
+      b.store.actions.toggleWorkspacePin(wid('deleted'))
+      b.store.actions.toggleWorkspacePin(wid('kept'))
     })
     expect(b.store.getSnapshot().groupExpansion).toEqual({ deleted: true })
 
-    rerender(b, { useWorkspaces: hook(workspaceState([])) })
+    rerender(b, { useWorkspaces: hook(pending) })
+    expect(b.store.getSnapshot().pinnedWorkspaceIds).toEqual([wid('kept'), wid('deleted')])
+
+    rerender(b, { useWorkspaces: hook(workspaceState([workspace('kept', [])])) })
     await waitFor(() => {
       expect(b.store.getSnapshot().groupExpansion).toEqual({})
       expect(b.store.getSnapshot().sessionOrderByAccount).toEqual({})
+      // A pin for a Workspace missing from the baseline stays stored: an
+      // incremental list cannot tell "deleted" from "not streamed yet", and the
+      // ordering ignores ids it cannot resolve.
+      expect(b.store.getSnapshot().pinnedWorkspaceIds).toEqual([wid('kept'), wid('deleted')])
     })
   })
 
@@ -629,6 +637,45 @@ describe('WorkspaceBrowser', () => {
     expect(restored.store.getSnapshot().groupsByActive).toBe(false)
     expect(groupNames()).toEqual(['alpha', 'beta', 'gamma'])
     restored.view.unmount()
+  })
+
+  it('keeps workspace pins ahead of activity and restores the current order on unpin', () => {
+    localStorage.setItem('dsh.workspace.view.v5', JSON.stringify({
+      groupBy: 'workspace', orderBy: 'updated', groupExpansion: { alpha: true }, sessionOrderByAccount: {}, groupsByActive: true,
+    }))
+    const workspaces = hook(workspaceState([
+      workspace('alpha', ['a-new']), workspace('beta', ['b-new']), workspace('gamma', ['c-new']),
+    ]))
+    const time = (alpha: number, beta: number, gamma: number) =>
+      hook(sessionState([summary('a-new', alpha), summary('b-new', beta), summary('c-new', gamma)]))
+    const b = mount({ useWorkspaces: workspaces, useSessions: time(10, 30, 20) })
+    const order = () => screen.getAllByRole('treeitem')
+      .filter(row => row.hasAttribute('aria-expanded'))
+      .map(row => /^\s*(\S+)/u.exec(row.textContent ?? '')?.[1])
+    const pin = (name: string) => screen.getByRole('button', { name: new RegExp(`^(置顶|取消置顶)工作区“${name}”$`, 'u') })
+
+    expect(order()).toEqual(['beta', 'gamma', 'alpha'])
+    fireEvent.click(pin('alpha'))
+    fireEvent.click(pin('gamma'))
+    expect(order()).toEqual(['gamma', 'alpha', 'beta'])
+    expect(screen.getByText('alpha').closest('[role="treeitem"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(b.props.insertWorkspaceBefore).not.toHaveBeenCalled()
+    b.view.unmount()
+
+    const restored = mount({ useWorkspaces: workspaces, useSessions: time(10, 100, 20) })
+    expect(order()).toEqual(['gamma', 'alpha', 'beta'])
+    expect(screen.getByRole('button', { name: '取消置顶工作区“gamma”' }).getAttribute('aria-pressed')).toBe('true')
+    act(() => { restored.store.actions.setGroupsByActive(false) })
+    expect(order()).toEqual(['gamma', 'alpha', 'beta'])
+    act(() => { restored.store.actions.setGroupBy('flat') })
+    expect(screen.queryByRole('button', { name: /^置顶工作区/u })).toBeNull()
+    act(() => {
+      restored.store.actions.setGroupBy('workspace')
+      restored.store.actions.setGroupsByActive(true)
+    })
+    fireEvent.click(pin('gamma'))
+    expect(order()).toEqual(['alpha', 'beta', 'gamma'])
+    expect(screen.getByRole('button', { name: '置顶工作区“gamma”' }).getAttribute('aria-pressed')).toBe('false')
   })
 
   it('does not let the trailing blank session decide the activity order', () => {
@@ -3024,6 +3071,28 @@ describe('Workspace tree grouping', () => {
     fireDrag(section('outside'), 'drop', 10)
     dragEnd(source)
     expect(b.props.insertWorkspaceBefore).not.toHaveBeenCalled()
+  })
+
+  it('orders pinned children within their parent and keeps drags off pinned targets', () => {
+    const sibling = { ...workspace('sibling', [], 'Sibling'), path: `${team.path}/sibling` }
+    const outside = { ...workspace('outside', []), path: '/outside' }
+    const tail = { ...workspace('tail', []), path: '/tail' }
+    const b = mount({ useWorkspaces: hook(workspaceState([root, team, child, sibling, outside, tail])) })
+    fireEvent.click(screen.getByRole('button', { name: '置顶工作区“Sibling”' }))
+    expect(within(section('Team')).getAllByRole('treeitem').map(row => row.textContent)).toEqual(['Team', 'Sibling', 'Child'])
+    fireEvent.click(screen.getByRole('button', { name: '置顶工作区“Projects”' }))
+    expect(screen.getByText('Projects').closest('[role="treeitem"]')?.getAttribute('draggable')).toBe('false')
+
+    const source = screen.getByText('tail').closest('[role="treeitem"]')!
+    fireEvent.dragStart(source, { dataTransfer: dragData() })
+    fireDrag(section('Sibling'), 'drop', 10)
+    dragEnd(source)
+    expect(b.props.insertWorkspaceBefore).not.toHaveBeenCalled()
+
+    fireEvent.dragStart(source, { dataTransfer: dragData() })
+    fireDrag(section('outside'), 'drop', -1)
+    dragEnd(source)
+    expect(b.props.insertWorkspaceBefore).toHaveBeenCalledExactlyOnceWith(tail.workspaceId, outside.workspaceId)
   })
 
   it('moves a parent with its descendants while preserving their order', () => {
