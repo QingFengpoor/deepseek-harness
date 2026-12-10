@@ -445,6 +445,19 @@ describe('WorkspaceBrowser', () => {
     expect(screen.getByRole('button', { name: '取消置顶工作区“alpha”' }).getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('offers no pin control on the ungrouped bucket', () => {
+    localStorage.clear()
+    const ungrouped = {
+      ...workspaceState([]),
+      items: [],
+    }
+    mount({
+      useWorkspaces: hook(ungrouped),
+      useSessions: hook(sessionState([summary('loose', 10)])),
+    })
+    expect(screen.queryByRole('button', { name: /(置顶|取消置顶)工作区/u })).toBeNull()
+  })
+
   it.each(['workspace', 'flat', 'ungrouped'] as const)('retains the new Session position through a %s Workspace reconnect', (mode) => {
     const account = mode === 'flat' ? FLAT_SESSION_ORDER_KEY : mode === 'ungrouped' ? UNGROUPED_KEY : 'alpha'
     const old = summary('old', 10)
