@@ -1682,6 +1682,119 @@ describe('WorkspaceBrowser', () => {
     })
   })
 
+  it('keeps the creation dialog usable while the picker never answers', async () => {
+    // A headless host has no portal behind the picker, so this promise never settles.
+    const pickDirectory = vi.fn(() => new Promise<string | null>(() => {}))
+    mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([])),
+      pickDirectory,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '新建多根工作区' }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByText('添加根目录…'))
+    // The picker button reports the wait; everything else stays open for business.
+    await waitFor(() => { expect(dialog.getByText('正在选择目录…')).toBeTruthy() })
+    const manual = dialog.getByLabelText<HTMLInputElement>('粘贴绝对路径')
+    expect(manual.disabled).toBe(false)
+    fireEvent.change(manual, { target: { value: '/w/manual' } })
+    fireEvent.click(dialog.getByText('添加'))
+    await waitFor(() => { expect(dialog.getByText('manual')).toBeTruthy() })
+    // And the cancel path is not welded shut by the unanswered picker.
+    fireEvent.click(dialog.getByText('取消'))
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  })
+
+  it('drops a picker answer that lands after the creation dialog closed', async () => {
+    let answer: (path: string | null) => void = () => {}
+    const pickDirectory = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve }))
+    const createWorkspace = vi.fn()
+    mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([])),
+      createWorkspace,
+      pickDirectory,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '新建多根工作区' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('添加根目录…'))
+    await waitFor(() => { expect(pickDirectory).toHaveBeenCalledTimes(1) })
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('取消'))
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    // The abandoned call answers only now; it must not reopen or mutate the form.
+    answer('/w/late')
+    await act(async () => { await Promise.resolve() })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '新建多根工作区' }))
+    const reopened = within(screen.getByRole('dialog'))
+    expect(reopened.queryByText('late')).toBeNull()
+    expect(reopened.getByLabelText<HTMLInputElement>('粘贴绝对路径').value).toBe('')
+    expect(createWorkspace).not.toHaveBeenCalled()
+  })
+
+  it('does not start a second pick while one is already unanswered', async () => {
+    const pickDirectory = vi.fn(() => new Promise<string | null>(() => {}))
+    mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([])),
+      pickDirectory,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '新建多根工作区' }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByText('添加根目录…'))
+    await waitFor(() => { expect(dialog.getByText('正在选择目录…')).toBeTruthy() })
+    fireEvent.click(dialog.getByText('正在选择目录…'))
+    await act(async () => { await Promise.resolve() })
+    expect(pickDirectory).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps root management usable while the picker never answers', async () => {
+    const multi = { ...workspace('alpha', []), paths: ['/w/a'] }
+    const addPath = vi.fn(async () => multi)
+    const pickDirectory = vi.fn(() => new Promise<string | null>(() => {}))
+    const b = mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([multi])),
+      addPath,
+      pickDirectory,
+    })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByText('添加根目录…'))
+    await waitFor(() => { expect(dialog.getByText('正在选择目录…')).toBeTruthy() })
+    fireEvent.change(dialog.getByLabelText('粘贴绝对路径'), { target: { value: '/w/manual' } })
+    fireEvent.click(dialog.getByText('添加'))
+    await waitFor(() => { expect(addPath).toHaveBeenCalledWith(wid('alpha'), '/w/manual') })
+    fireEvent.click(dialog.getByText('关闭'))
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  })
+
+  it('never adds a root for a picker answer that outlived its dialog', async () => {
+    const alpha = { ...workspace('alpha', []), paths: ['/w/a'] }
+    const beta = { ...workspace('beta', []), paths: ['/w/b'] }
+    let answer: (path: string | null) => void = () => {}
+    const pickDirectory = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve }))
+    const addPath = vi.fn(async () => alpha)
+    const b = mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([alpha, beta])),
+      addPath,
+      pickDirectory,
+    })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('添加根目录…'))
+    await waitFor(() => { expect(pickDirectory).toHaveBeenCalledTimes(1) })
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('关闭'))
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    // Another Workspace's dialog opens before the abandoned picker answers.
+    b.openDialog(wid('beta'), 'beta', 'roots')
+    await waitFor(() => { expect(screen.getByRole('dialog')).toBeTruthy() })
+    answer('/w/late')
+    await act(async () => { await Promise.resolve() })
+    expect(addPath).not.toHaveBeenCalled()
+    const now = within(screen.getByRole('dialog'))
+    expect(now.queryByText('/w/late')).toBeNull()
+  })
+
   it('auto-expands the Ungrouped bucket for a loose current session; its header has no menu and its ＋ is inert', () => {
     mount({
       useSessions: hook(sessionState([summary('loose', 1)], { main: sid('loose') })),

@@ -8,8 +8,10 @@ import css from './WorkspaceBrowser.module.css'
 
 type Props = Pick<WorkspaceBrowserProps, 't'> & {
   readonly open: boolean
-  /** Which root mutation is in flight, or null when idle. */
+  /** Which root mutation is in flight, or null when idle; closing is refused while one runs. */
   readonly busy: string | null
+  /** The native picker is open and unanswered; every escape hatch stays usable. */
+  readonly picking: boolean
   readonly target: WorkspaceView | undefined
   readonly pathDraft: string
   readonly error: string | null
@@ -123,7 +125,7 @@ function RootRemovalConfirm({ path, targets, affected, busy, migrateTo, onMigrat
  * @returns the modal element.
  */
 export function RootsDialog({
-  open, busy, target, pathDraft, error, removeTarget, migrateTarget, onClose,
+  open, busy, picking, target, pathDraft, error, removeTarget, migrateTarget, onClose,
   onMakePrimary, onRemoveRoot, onAddRoot, onAddPath, onPathDraftChange,
   onRequestRemove, onMigrateChange, sessionCount, workspaceLabel, t,
 }: Props) {
@@ -196,8 +198,8 @@ export function RootsDialog({
               {t('roots.addManual')}
             </Button>
           </div>
-          <Button variant="outline" disabled={busyNow} onClick={addRoot}>
-            {busy === 'add' ? t('roots.adding') : t('roots.add')}
+          <Button variant="outline" disabled={busyNow || picking} onClick={addRoot}>
+            {picking ? t('roots.picking') : busy === 'add' ? t('roots.adding') : t('roots.add')}
           </Button>
           {busy !== null && busy !== 'add' && (
             <div className={css.deleteStatus} role="status">{t('roots.removing')}</div>

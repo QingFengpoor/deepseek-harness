@@ -7,7 +7,10 @@ import css from './WorkspaceBrowser.module.css'
 
 type Props = Pick<WorkspaceBrowserProps, 't'> & {
   readonly open: boolean
+  /** A real creation is in flight; closing is refused while it runs. */
   readonly busy: boolean
+  /** The native picker is open and unanswered; every escape hatch stays usable. */
+  readonly picking: boolean
   /** Roots collected so far, in primary-first order. */
   readonly roots: readonly string[]
   readonly title: string
@@ -62,7 +65,7 @@ function CreateRootRow({ path, index, busy, label, onRemove, t }: {
  * @returns the modal element.
  */
 export function CreateGroupDialog({
-  open, busy, roots, title, pathDraft, error, onClose, onSubmit,
+  open, busy, picking, roots, title, pathDraft, error, onClose, onSubmit,
   onTitleChange, onPathDraftChange, onAddPath, onAddRoot, onRemoveRoot, workspaceLabel, t,
 }: Props) {
   const submit = useCallback((): void => { onSubmit() }, [onSubmit])
@@ -82,7 +85,7 @@ export function CreateGroupDialog({
   const footer = (
     <>
       <Button variant="outline" disabled={busy} onClick={onClose}>{t('cancel')}</Button>
-      <Button variant="primary" disabled={busy || roots.length === 0} onClick={submit}>
+      <Button variant="primary" disabled={busy || picking || roots.length === 0} onClick={submit}>
         {t('workspace.createGroup.action')}
       </Button>
     </>
@@ -135,8 +138,8 @@ export function CreateGroupDialog({
             {t('roots.addManual')}
           </Button>
         </div>
-        <Button variant="outline" disabled={busy} onClick={addRoot}>
-          {busy ? t('roots.adding') : t('roots.add')}
+        <Button variant="outline" disabled={busy || picking} onClick={addRoot}>
+          {picking ? t('roots.picking') : busy ? t('roots.adding') : t('roots.add')}
         </Button>
         {error !== null && <div className={css.renameError} role="alert">{error}</div>}
       </div>

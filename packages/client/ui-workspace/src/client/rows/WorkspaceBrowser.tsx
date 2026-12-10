@@ -21,6 +21,7 @@ import clsx from 'clsx'
 import { WorkspaceDialogs } from './WorkspaceDialogs.tsx'
 import { CreateGroupDialog } from './CreateGroupDialog.tsx'
 import { RootsDialog } from './RootsDialog.tsx'
+import { startPickerRequest, type PickerRequest } from './picker-request.ts'
 import {
   AnimatedRows, HoverCardGroup, IconArchiveCheckOutlineRegular, IconArchiveOffOutlineRegular, IconArchiveOutlineRegular,
   IconChevronsUpDownOutlineRegular, IconClockOutlineRegular, IconCloseFillRegular,
@@ -1341,8 +1342,19 @@ export function WorkspaceBrowser({
   const [createTitle, setCreateTitle] = useState('')
   const [createPathDraft, setCreatePathDraft] = useState('')
   const [createBusy, setCreateBusy] = useState(false)
+  // Waiting for the native picker is not "creating": the dialog keeps its escape
+  // hatches open for as long as that call is unanswered.
+  const [createPicking, setCreatePicking] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+  // Every picker call carries the generation it was started in. Closing, reopening
+  // or switching target bumps it, so a late answer lands nowhere.
+  const createGeneration = useRef(0)
+  const createPicker = useRef<PickerRequest | null>(null)
   const openCreate = useCallback(() => {
+    createGeneration.current += 1
+    createPicker.current?.cancel()
+    createPicker.current = null
+    setCreatePicking(false)
     setCreateRoots([])
     setCreateTitle('')
     setCreatePathDraft('')
@@ -1350,27 +1362,40 @@ export function WorkspaceBrowser({
     setCreateOpen(true)
   }, [])
   const closeCreate = useCallback(() => {
+    // Only a real creation blocks closing; an unanswered picker must not trap the
+    // dialog, which is the whole point of `createPicking` being a separate state.
     if (createBusy) return
+    createGeneration.current += 1
+    createPicker.current?.cancel()
+    createPicker.current = null
+    setCreatePicking(false)
     setCreateOpen(false)
     setCreateError(null)
   }, [createBusy])
   const addCreateRoot = useCallback(async (): Promise<void> => {
-    if (createBusy) return
-    setCreateBusy(true)
+    if (createBusy || createPicking) return
+    const generation = createGeneration.current
+    setCreatePicking(true)
     setCreateError(null)
+    const request = startPickerRequest(() => pickDirectory())
+    createPicker.current = request
     try {
-      const path = await pickDirectory()
-      if (path !== null) {
-        setCreateRoots(previous => previous.includes(path)
+      const outcome = await request.outcome
+      if (createGeneration.current !== generation) return
+      if (outcome.kind === 'path') {
+        setCreateRoots(previous => previous.includes(outcome.path)
           ? previous
-          : [...previous, path])
+          : [...previous, outcome.path])
+      } else if (outcome.kind === 'timed-out') {
+        setCreateError(t('roots.pickerTimeout'))
+      } else if (outcome.kind === 'failed') {
+        setCreateError(t('roots.addFailed', { message: outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason) }))
       }
-    } catch (reason: unknown) {
-      setCreateError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
     } finally {
-      setCreateBusy(false)
+      if (createPicker.current === request) createPicker.current = null
+      if (createGeneration.current === generation) setCreatePicking(false)
     }
-  }, [createBusy, pickDirectory, t])
+  }, [createBusy, createPicking, pickDirectory, t])
   const addCreatePath = useCallback((raw: string): void => {
     const path = raw.trim()
     if (path === '') return
@@ -1426,6 +1451,10 @@ export function WorkspaceBrowser({
     ? undefined
     : workspaces.find(workspace => workspace.workspaceId === rootsTargetId)
   const [rootsBusy, setRootsBusy] = useState<string | null>(null)
+  // Same split as the creation dialog: an unanswered picker is not a mutation.
+  const [rootsPicking, setRootsPicking] = useState(false)
+  const rootsGeneration = useRef(0)
+  const rootsPicker = useRef<PickerRequest | null>(null)
   const [rootsError, setRootsError] = useState<string | null>(null)
   const [rootPathDraft, setRootPathDraft] = useState('')
   const [rootRemoveTarget, setRootRemoveTarget] = useState<string | null>(null)
@@ -1434,10 +1463,21 @@ export function WorkspaceBrowser({
   // request; closing it settles that request so a later open is a fresh one.
   const rootsRequestId = workspaceActionRequest?.action === 'roots' ? workspaceActionRequest.workspaceId : null
   useEffect(() => {
-    if (rootsRequestId !== null) setRootsTargetId(rootsRequestId)
+    if (rootsRequestId === null) return
+    // A new target makes any picker started for the old one meaningless: cancel it
+    // and bump the generation so its late answer cannot add a root to this Workspace.
+    rootsGeneration.current += 1
+    rootsPicker.current?.cancel()
+    rootsPicker.current = null
+    setRootsPicking(false)
+    setRootsTargetId(rootsRequestId)
   }, [rootsRequestId])
   const closeRoots = useCallback(() => {
     if (rootsBusy !== null) return
+    rootsGeneration.current += 1
+    rootsPicker.current?.cancel()
+    rootsPicker.current = null
+    setRootsPicking(false)
     settleWorkspaceAction()
     setRootsTargetId(null)
     setRootsError(null)
@@ -1445,19 +1485,35 @@ export function WorkspaceBrowser({
     setRootPathDraft('')
   }, [rootsBusy, settleWorkspaceAction])
   const addRoot = useCallback(async (): Promise<void> => {
-    if (rootsTarget === undefined || rootsBusy !== null) return
+    if (rootsTarget === undefined || rootsBusy !== null || rootsPicking) return
     const workspaceId = rootsTarget.workspaceId
-    setRootsBusy('add')
+    const generation = rootsGeneration.current
+    setRootsPicking(true)
     setRootsError(null)
+    const request = startPickerRequest(() => pickDirectory())
+    rootsPicker.current = request
     try {
-      const path = await pickDirectory()
-      if (path !== null) await addPath(workspaceId, path)
-    } catch (reason: unknown) {
-      setRootsError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      const outcome = await request.outcome
+      // The dialog may have closed or retargeted while the picker was open: a late
+      // answer must never add a root to whatever Workspace is shown now.
+      if (rootsGeneration.current !== generation) return
+      if (outcome.kind === 'path') {
+        setRootsBusy('add')
+        try {
+          await addPath(workspaceId, outcome.path)
+        } finally {
+          if (rootsGeneration.current === generation) setRootsBusy(null)
+        }
+      } else if (outcome.kind === 'timed-out') {
+        setRootsError(t('roots.pickerTimeout'))
+      } else if (outcome.kind === 'failed') {
+        setRootsError(t('roots.addFailed', { message: outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason) }))
+      }
     } finally {
-      setRootsBusy(null)
+      if (rootsPicker.current === request) rootsPicker.current = null
+      if (rootsGeneration.current === generation) setRootsPicking(false)
     }
-  }, [addPath, pickDirectory, rootsBusy, rootsTarget])
+  }, [addPath, pickDirectory, rootsBusy, rootsPicking, rootsTarget, t])
   const addRootPath = useCallback(async (): Promise<void> => {
     if (rootsTarget === undefined || rootsBusy !== null) return
     const path = rootPathDraft.trim()
@@ -1792,6 +1848,7 @@ export function WorkspaceBrowser({
       <CreateGroupDialog
         open={createOpen}
         busy={createBusy}
+        picking={createPicking}
         roots={createRoots}
         title={createTitle}
         pathDraft={createPathDraft}
@@ -1810,6 +1867,7 @@ export function WorkspaceBrowser({
       <RootsDialog
         open={rootsTarget !== undefined}
         busy={rootsBusy}
+        picking={rootsPicking}
         target={rootsTarget}
         pathDraft={rootPathDraft}
         error={rootsError}
