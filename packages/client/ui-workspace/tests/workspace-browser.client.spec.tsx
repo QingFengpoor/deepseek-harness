@@ -1992,7 +1992,7 @@ describe('WorkspaceBrowser', () => {
     b.openDialog(wid('beta'), 'beta', 'roots')
     await waitFor(() => { expect(within(screen.getByRole('dialog')).queryByText(/添加根目录失败/)).toBeNull() })
     dialog = within(screen.getByRole('dialog'))
-    expect(dialog.getByLabelText('粘贴绝对路径').value).toBe('')
+    expect(dialog.getByLabelText<HTMLInputElement>('粘贴绝对路径').value).toBe('')
   })
 
   it('never lets a finished write for a deleted Workspace clear the next one\'s lock', async () => {
