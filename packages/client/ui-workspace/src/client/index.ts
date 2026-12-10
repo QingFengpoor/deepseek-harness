@@ -1,4 +1,5 @@
-import { IconEditOutlineRegular, IconTrashOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconUnarchiveOutlineRegular, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular, IconMailReadOutlineRegular, IconMailUnreadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconFolderOpenRegular, IconEditOutlineRegular, IconTrashOutlineRegular, IconPinFillRegular, IconPinOutlineRegular, IconUnarchiveOutlineRegular, IconArchiveOutlineRegular, IconBranchOutlineRegular, IconCopyOutlineRegular, IconMailReadOutlineRegular, IconMailUnreadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { SessionMenu } from './session-actions/SessionMenu.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
@@ -149,7 +150,8 @@ const NS = 'workspace'
  * and reloads with it.
  */
 export const inject = ['contextMenus',
-  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
+  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'remote.session',
+  'layout', 'shortcuts', 'remoteAccess',
   'uiSession', 'uiSession.sessionStatus',
 ]
 
@@ -301,6 +303,16 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       })
     },
   })
+  const changeWorkingDirectory = async (sessionId: SessionId): Promise<void> => {
+    const picked = await ctx.remote.directoryPicker.pick()
+    if (!picked.ok) {
+      notify({ kind: 'directoryMoveFailed', message: picked.error.message })
+      return
+    }
+    if (picked.value === null) return
+    const moved = await ctx.remote.session.setWorkingDirectory({ sessionId, path: picked.value })
+    if (!moved.ok) notify({ kind: 'directoryMoveFailed', message: moved.error.message })
+  }
   const sessionIdInjected = (): SessionIdInjected => ({
     copySessionId: async (sessionId) => {
       const copied = await writeClipboard(sessionId)
@@ -325,14 +337,18 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     },
   }
   registerToasts(ctx, viewStore, toastActions)
+  const dismissToast = (): void => { rowToast.set(null) }
   const rowToastInjected = (): Pick<RowToastInjected, 'hooks' | 'dismissToast'> => ({
     hooks: { toast: rowToast },
-    dismissToast: () => { rowToast.set(null) },
+    dismissToast,
   })
   const workspaceActionRequest = createSnapshotStore<WorkspaceActionRequest | null>(null)
-  const requestWorkspaceAction = (workspaceId: WorkspaceId, displayTitle: string, action: 'rename' | 'delete'): void => {
+  const requestWorkspaceAction = (workspaceId: WorkspaceId, displayTitle: string, action: 'rename' | 'delete' | 'roots'): void => {
     const workspace = workspaces.list.getSnapshot().items.find(row => row.workspaceId === workspaceId)
-    if (workspace === undefined || !ctx.remoteAccess.source('workspace', workspaceId, `workspace/${action}`).getSnapshot()) return
+    if (workspace === undefined) return
+    // The roots dialog only opens with an exact target; each mutation it offers
+    // still asks its own remote-access source, so the dialog itself gates nothing.
+    if (action !== 'roots' && !ctx.remoteAccess.source('workspace', workspaceId, `workspace/${action}`).getSnapshot()) return
     workspaceActionRequest.set({ action, workspaceId, displayTitle, storedTitle: workspace.title })
   }
   ctx.slots.inject('contextMenu.icon', function* () {
@@ -341,6 +357,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       'workspace.pin': IconPinOutlineRegular, 'workspace.unpin': IconPinFillRegular,
       'workspace.archive': IconArchiveOutlineRegular, 'workspace.unarchive': IconUnarchiveOutlineRegular,
       'workspace.fork': IconBranchOutlineRegular, 'workspace.copy': IconCopyOutlineRegular,
+      'workspace.roots': IconFolderOpenRegular,
       'workspace.markRead': IconMailReadOutlineRegular, 'workspace.markUnread': IconMailUnreadOutlineRegular,
     })) yield ctx.slots.register({ name: 'contextMenu.icon', key }, Icon)
   })
@@ -349,6 +366,19 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     resolve: ({ workspaceId, displayTitle }) => ctx.remoteAccess.source('workspace', workspaceId, 'workspace/rename').getSnapshot()
       ? [{ id: 'rename', label: ctx.locale.bind(NS)('rename'), icon: { key: 'workspace.rename' }, run: () => { requestWorkspaceAction(workspaceId, displayTitle, 'rename') } }] : [],
   }), 'workspace: rename menu action')
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'workspace.roots', target: 'workspace', order: 150,
+    resolve: ({ workspaceId, displayTitle }) => {
+      // The dialog's three mutations each ask their own endpoint; offering the
+      // entry needs at least one of them granted, or the dialog opens empty.
+      const manageable = ['workspace/addPath', 'workspace/removePath', 'workspace/setPrimaryPath']
+        .some(endpoint => ctx.remoteAccess.source('workspace', workspaceId, endpoint).getSnapshot())
+      return manageable ? [{
+        id: 'manage-roots', label: ctx.locale.bind(NS)('roots.manage'), icon: { key: 'workspace.roots' },
+        run: () => { requestWorkspaceAction(workspaceId, displayTitle, 'roots') },
+      }] : []
+    },
+  }), 'workspace: manage roots menu action')
   ctx.effect(() => ctx.contextMenus.register({
     id: 'workspace.delete', target: 'workspace', order: 300,
     resolve: ({ workspaceId, displayTitle }) => ctx.remoteAccess.source('workspace', workspaceId, 'workspace/delete').getSnapshot()
@@ -398,11 +428,34 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     notifyArchivedNotOpenable: () => { notify({ kind: 'archivedNotOpenable' }) },
     renameWorkspace: async (workspaceId, title) => { await workspaces.rename(workspaceId, title) },
     deleteWorkspace: async (workspaceId) => { await workspaces.delete(workspaceId) },
+    addPath: async (workspaceId, path) => workspaces.addPath(workspaceId, path),
+    removePath: async (workspaceId, path) => workspaces.removePath(workspaceId, path),
+    rootSessions: (workspaceId, path) => {
+      const workspace = workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)
+      if (workspace === undefined) return []
+      return workspace.sessionIds.filter(sessionId => sessionDirectory(sessions, sessionId) === path)
+    },
+    migrateRootSessions: async (workspaceId, fromPath, toPath) => {
+      const workspace = workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)
+      const targets = workspace === undefined
+        ? []
+        : workspace.sessionIds.filter(sessionId => sessionDirectory(sessions, sessionId) === fromPath)
+      let migrated = 0
+      let failed = 0
+      for (const sessionId of targets) {
+        const moved = await ctx.remote.session.setWorkingDirectory({ sessionId, path: toPath })
+        if (moved.ok) migrated += 1
+        else failed += 1
+      }
+      return { migrated, failed }
+    },
+    setPrimaryPath: async (workspaceId, path) => workspaces.setPrimaryPath(workspaceId, path),
     insertWorkspaceBefore: async (workspaceId, beforeWorkspaceId) => {
       await workspaces.insertBefore(workspaceId, beforeWorkspaceId)
     },
     unarchiveSession: async (sessionId) => { await uiWorkspace.unarchiveSession(sessionId) },
     createWorkspace: input => workspaces.create(input),
+    pickDirectory: () => uiWorkspace.pickDirectory(),
     requestSearch: shortcutControls.search,
     requestAddWorkspace: shortcutControls.add,
     closeAddWorkspace: shortcutControls.closeAdd,
@@ -441,6 +494,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   registerSessionMenus(ctx, {
     ...pinInjected(), ...archiveInjected(), ...renameInjected(), ...forkInjected(), ...sessionIdInjected(),
     markSession,
+    // The menu registry takes a synchronous handler; the mutation reports through its own notices.
+    changeWorkingDirectory: (sessionId: SessionId): void => { void changeWorkingDirectory(sessionId) },
   })
   ctx.slots.inject('sidebar.workspaces.session.row.action', function* () {
     yield ctx.slots.register({ name: 'sidebar.workspaces.session.row.action', id: 'archive', order: 100, locale: NS, inject: archiveInjected }, ArchiveSessionRowButton)

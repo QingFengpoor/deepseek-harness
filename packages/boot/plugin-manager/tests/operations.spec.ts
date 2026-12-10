@@ -65,6 +65,8 @@ function fixture() {
   const installAnchor = join(home, 'package.json')
   writeFileSync(installAnchor, '{}\n')
   initProfile(dir, [])
+  // Most existing cases exercise profile operations independent of workspace targeting.
+  rmSync(join(dir, 'pnpm-workspace.yaml'))
   // One pnpm command per operation: a lookup that only reads the registry, the frozen install that
   // repairs a post-install refusal, and the run itself, which applies the test's mutation and exit code.
   const pnpm: FakePnpm = {
@@ -348,6 +350,47 @@ it('runs the install with the caller\'s flags and its path specs anchored', asyn
     execution: 'service', outputBytes: 8192, activateNewBundles: false,
   })).toMatchObject({ exitCode: 0 })
   expect(command.run.mock.calls[0]?.[1]).toEqual(['add', join(context.cwd, 'extra'), '--ignore-scripts'])
+})
+
+it('adds a workspace-root flag to installs in a profile workspace', async () => {
+  const { dir, context, pnpm } = fixture()
+  writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n')
+  pnpm.mutate = (target) => { install(target, 'extra') }
+  expect(await runProfilePnpm(context, ['add', './extra', '--ignore-scripts'], {
+    execution: 'service', outputBytes: 8192, activateNewBundles: false,
+  })).toMatchObject({ exitCode: 0 })
+  expect(command.run.mock.calls[0]?.[1]).toEqual(['add', join(context.cwd, 'extra'), '--ignore-scripts', '--workspace-root'])
+})
+
+it('adds a workspace-root flag to removals in a profile workspace', async () => {
+  const { dir, context } = fixture()
+  writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n')
+  expect(await runProfilePnpm(context, ['remove', 'plugin'], { execution: 'service', outputBytes: 8192 }))
+    .toMatchObject({ exitCode: 0 })
+  expect(command.run.mock.calls[0]?.[1]).toEqual(['remove', 'plugin', '--workspace-root'])
+})
+
+it.each(['-w', '--workspace-root', '--workspace-root=true'])('does not duplicate explicit workspace-root flag %s', async (flag) => {
+  const { dir, context } = fixture()
+  writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n')
+  expect(await runProfilePnpm(context, ['remove', 'plugin', flag], { execution: 'service', outputBytes: 8192 }))
+    .toMatchObject({ exitCode: 0 })
+  expect(command.run.mock.calls[0]?.[1]).toEqual(['remove', 'plugin', flag])
+})
+
+it.each(['install', 'view', 'update'])('does not change the %s command in a profile workspace', async (verb) => {
+  const { dir, context } = fixture()
+  writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n')
+  expect(await runProfilePnpm(context, [verb, 'plugin'], { execution: 'service', outputBytes: 8192 }))
+    .toMatchObject({ exitCode: 0 })
+  expect(command.run.mock.lastCall?.[1]).toEqual([verb, 'plugin'])
+})
+
+it('does not add a workspace-root flag when the profile has no workspace file', async () => {
+  const { context } = fixture()
+  expect(await runProfilePnpm(context, ['remove', 'plugin'], { execution: 'service', outputBytes: 8192 }))
+    .toMatchObject({ exitCode: 0 })
+  expect(command.run.mock.calls[0]?.[1]).toEqual(['remove', 'plugin'])
 })
 
 it.each([
@@ -711,7 +754,7 @@ it.each([runPluginCommand, runProfilePnpm])('installs into the supplied applicat
   pnpm.mutate = (target) => { install(target, 'extra') }
   const outcome = await run({ ...context, dir }, ['add', 'extra'], { execution: 'service', outputBytes: 100 })
   expect(outcome.exitCode).toBe(0)
-  expect(command.run).toHaveBeenCalledWith(expect.anything(), ['add', 'extra'], expect.objectContaining({ cwd: dir }))
+  expect(command.run).toHaveBeenCalledWith(expect.anything(), ['add', 'extra', '--workspace-root'], expect.objectContaining({ cwd: dir }))
   expect(readProfileManifest('test', dir).dsh?.profile?.bundles).toEqual(['extra'])
   expect(readProfileManifest('test', namedDir).dependencies).not.toHaveProperty('extra')
   expect(readProfileManifest('test', namedDir).dsh?.profile?.bundles).toEqual([])

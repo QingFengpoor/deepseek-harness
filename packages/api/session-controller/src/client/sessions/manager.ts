@@ -9,6 +9,7 @@ import type {
   SessionControlFrame,
   SessionProjectionHints,
   SessionRenameValue,
+  SessionSetWorkingDirectoryValue,
   SessionSummary,
 } from '../../types.ts'
 import { mergeOrderedBaseline } from '../ordered-baseline.ts'
@@ -490,6 +491,7 @@ export class SessionManager {
   async create(
     opts: {
       workspaceId?: WorkspaceId
+      rootPath?: string
       cwd?: string
       sessionId?: SessionId
       agentPreset?: string
@@ -500,13 +502,18 @@ export class SessionManager {
       ...(opts.agentPreset === undefined ? {} : { agentPreset: opts.agentPreset }),
     }
     const payload = opts.workspaceId !== undefined
-      ? { workspaceId: opts.workspaceId, ...shared }
+      ? {
+        workspaceId: opts.workspaceId,
+        ...(opts.rootPath === undefined ? {} : { rootPath: opts.rootPath }),
+        ...shared,
+      }
       : { ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }), ...shared }
     const result = await this.remote.session.create(payload)
     if (result.ok) {
+      const cwd = opts.rootPath ?? opts.cwd
       this.recordMutation({ kind: 'placeholder', summary: { agentAvailable: true,
         sessionId: result.value.sessionId, updatedAt: Date.now(), running: false, blank: true,
-        ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+        ...(cwd !== undefined ? { cwd } : {}),
       } })
     } else {
       const publishedSessionId = workspaceAttachSessionId(result.error)
@@ -536,7 +543,7 @@ export class SessionManager {
    * @returns the fork result (the child session id).
    */
   async fork(
-    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean; origin?: 'side' },
+    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean; origin?: 'side'; inheritCurrentPermissions?: boolean },
   ): Promise<RemoteResult<{ sessionId: SessionId }>> {
     const source = this.summaries.find(s => s.sessionId === opts.sessionId)
     const result = await this.remote.session.fork({
@@ -544,6 +551,7 @@ export class SessionManager {
       ...opts.atSeq === undefined ? {} : { atSeq: opts.atSeq },
       ...opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration },
       ...opts.origin === undefined ? {} : { origin: opts.origin },
+      ...opts.inheritCurrentPermissions === undefined ? {} : { inheritCurrentPermissions: opts.inheritCurrentPermissions },
     })
     const childId = result.ok
       ? result.value.sessionId
@@ -570,6 +578,22 @@ export class SessionManager {
       this.projectionStore(sessionId).apply('title', result.value.title, SessionSeq(result.value.seq))
     }
     return result
+  }
+
+  /**
+   * Move a Session's working directory to an existing directory. The Host
+   * commits a `workspace-root/change`, re-files the Session under the
+   * Workspace that owns the new root, and streams the new projection; this
+   * call only reports the committed directory.
+   * @param sessionId - Session to move.
+   * @param path - existing directory, absolute or relative to the current one.
+   * @returns the committed directory and its Workspace, or the Remote failure.
+   */
+  async setWorkingDirectory(
+    sessionId: SessionId,
+    path: string,
+  ): Promise<RemoteResult<SessionSetWorkingDirectoryValue>> {
+    return await this.remote.session.setWorkingDirectory({ sessionId, path })
   }
 
   /**

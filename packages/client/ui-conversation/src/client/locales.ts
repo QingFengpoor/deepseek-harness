@@ -10,6 +10,13 @@ const PLAN_NEXT_ACTION_EN = 'describe your task to generate plan'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'quote.remove': '移除引用',
+  'quote.annotate': '编辑批注',
+  'quote.commentPlaceholder': '评论（可选）',
+  'quote.commentSave': '保存',
+  'quote.commentCancel': '取消',
+  'quote.locate': '定位原文',
+  'quotes.count': '{count} 条引用',
+  'quotes.locate': '定位',
   'shortcut.newline': '换行',
   'shortcut.complementary': '使用互补的 Queue／Steer 方式',
   'shortcut.slash': '打开命令菜单',
@@ -435,6 +442,13 @@ export type ConversationKey = keyof typeof zh
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
   'quote.remove': 'Remove quote',
+  'quote.annotate': 'Edit annotation',
+  'quote.commentPlaceholder': 'Comment (optional)',
+  'quote.commentSave': 'Save',
+  'quote.commentCancel': 'Cancel',
+  'quote.locate': 'Locate source',
+  'quotes.count': '{count} quote(s)',
+  'quotes.locate': 'Locate',
   'shortcut.newline': 'New line',
   'shortcut.complementary': 'Use the complementary Queue / Steer action',
   'shortcut.slash': 'Open command menu',
@@ -859,6 +873,13 @@ export const en = {
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   'quote.remove': '引用を削除',
+  'quote.annotate': '注釈を編集',
+  'quote.commentPlaceholder': 'コメント（任意）',
+  'quote.commentSave': '保存',
+  'quote.commentCancel': 'キャンセル',
+  'quote.locate': '原文を表示',
+  'quotes.count': '引用 {count} 件',
+  'quotes.locate': '表示',
   'shortcut.newline': '改行',
   'shortcut.complementary': '補助のキュー / 実行中の指示変更を使用',
   'shortcut.slash': 'コマンドメニューを開く',
@@ -1281,6 +1302,13 @@ export const ja = {
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   'quote.remove': 'Eliminar cotización',
+  'quote.annotate': 'Editar anotación',
+  'quote.commentPlaceholder': 'Comentario (opcional)',
+  'quote.commentSave': 'Guardar',
+  'quote.commentCancel': 'Cancelar',
+  'quote.locate': 'Localizar origen',
+  'quotes.count': '{count} cita(s)',
+  'quotes.locate': 'Localizar',
   'shortcut.newline': 'Nueva linea',
   'shortcut.complementary': 'Usar la acción alternativa de poner en cola o redirigir',
   'shortcut.slash': 'Abrir menú de comandos',
@@ -1705,6 +1733,13 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'quote.remove': 'Supprimer le devis',
+  'quote.annotate': 'Modifier l\'annotation',
+  'quote.commentPlaceholder': 'Commentaire (facultatif)',
+  'quote.commentSave': 'Enregistrer',
+  'quote.commentCancel': 'Annuler',
+  'quote.locate': 'Localiser la source',
+  'quotes.count': '{count} citation(s)',
+  'quotes.locate': 'Localiser',
   'shortcut.newline': 'Nouvelle ligne',
   'shortcut.complementary': 'Utiliser l’action alternative de mise en attente ou de guidage',
   'shortcut.slash': 'Ouvrir le menu des commandes',
@@ -2129,6 +2164,13 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   'quote.remove': 'Zitat entfernen',
+  'quote.annotate': 'Anmerkung bearbeiten',
+  'quote.commentPlaceholder': 'Kommentar (optional)',
+  'quote.commentSave': 'Speichern',
+  'quote.commentCancel': 'Abbrechen',
+  'quote.locate': 'Quelle anzeigen',
+  'quotes.count': '{count} Zitat(e)',
+  'quotes.locate': 'Anzeigen',
   'shortcut.newline': 'Neue Zeile',
   'shortcut.complementary': 'Die alternative Aktion zum Vormerken oder Lenken verwenden',
   'shortcut.slash': 'Befehlsmenü öffnen',
@@ -2553,6 +2595,13 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'quote.remove': 'Удалить цитату',
+  'quote.annotate': 'Редактировать заметку',
+  'quote.commentPlaceholder': 'Комментарий (необязательно)',
+  'quote.commentSave': 'Сохранить',
+  'quote.commentCancel': 'Отмена',
+  'quote.locate': 'Показать источник',
+  'quotes.count': 'Цитат: {count}',
+  'quotes.locate': 'Показать',
   'shortcut.newline': 'Новая линия',
   'shortcut.complementary': 'Использовать альтернативное действие: поставить в очередь или направить',
   'shortcut.slash': 'Открыть командное меню',
@@ -2977,6 +3026,13 @@ export const ru = {
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   'quote.remove': 'Remover cotação',
+  'quote.annotate': 'Editar anotação',
+  'quote.commentPlaceholder': 'Comentário (opcional)',
+  'quote.commentSave': 'Salvar',
+  'quote.commentCancel': 'Cancelar',
+  'quote.locate': 'Localizar origem',
+  'quotes.count': '{count} citação(ões)',
+  'quotes.locate': 'Localizar',
   'shortcut.newline': 'Nova linha',
   'shortcut.complementary': 'Usar a ação alternativa de enfileirar ou orientar',
   'shortcut.slash': 'Abrir menu de comando',

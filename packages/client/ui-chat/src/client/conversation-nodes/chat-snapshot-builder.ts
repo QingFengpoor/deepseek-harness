@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import type { InheritedHistoryMode } from '../../chat-settings.ts'
 import { notifySubscribers, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
   ConversationLocation, ConversationNode, ConversationTimelineSnapshot, ConversationViewBuilder,
@@ -1081,6 +1082,28 @@ function partialContributionChanged(
 }
 
 /** Incremental keyed Chat builder registered under the `chat` target. */
+/**
+ * Remove the turns a Session inherited from its fork source according to the
+ * saved display choice. The complete Node set stays in the store: this only
+ * narrows what the Chat view orders, indexes, and renders.
+ * @param nodes - currently materialized Chat Nodes.
+ * @param display - inherited-turns display inputs.
+ * @returns the Nodes the view may show.
+ */
+export function displayedChatNodes(
+  nodes: readonly ChatConversationViewNode[],
+  display: InheritedHistoryDisplay,
+): readonly ChatConversationViewNode[] {
+  if (display.mode === 'show' || display.expanded) return nodes
+  const marker = nodes.find(node => node.kind === 'inherited-history')
+  // Without a loaded boundary the Session shows no inherited prefix yet; a later page rebuilds with one.
+  if (marker === undefined) return nodes
+  const boundary = marker.anchorSeq
+  return nodes.filter(node => node.kind === 'inherited-history'
+    ? display.mode !== 'hide'
+    : node.anchorSeq >= boundary)
+}
+
 export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversationViewNode, ChatSnapshot> {
   private readonly store = new MutableChatNodeStore()
   private readonly locations = new MutableChatLocationIndex()
@@ -1090,6 +1113,10 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
   private readonly skillNames = new SkillNameProjector()
   private order: readonly string[] = EMPTY_KEYS
   private latestGroupInput: ConversationGroupInput<ChatConversationViewNode>
+  private displayedNodes(nodes: readonly ChatConversationViewNode[]): readonly ChatConversationViewNode[] {
+    return displayedChatNodes(nodes, this.display())
+  }
+
   private readonly readGroupNode = (key: NodeKey): ChatConversationViewNode | undefined => this.store.get(key)
   private readonly readGroupTurn = (turn: number): readonly NodeKey[] => this.locations.getTurn(turn) as readonly NodeKey[]
   private readonly readGroupPosition = (key: NodeKey): GroupNodePosition | undefined => this.locations.getPosition(key)
@@ -1097,7 +1124,10 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
   private timeline: ConversationTimelineSnapshot | null = null
   readonly empty: ChatSnapshot
 
-  constructor() {
+  /**
+   * @param display - inherited-turns display inputs, read on every rebuild.
+   */
+  constructor(private readonly display: () => InheritedHistoryDisplay = () => ({ mode: 'collapse', expanded: false })) {
     this.empty = this.snapshot({ turnOrder: EMPTY_TURNS, turns: new Map() })
     this.latestGroupInput = {
       kind: 'replace',
@@ -1115,7 +1145,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
   }): ChatSnapshot {
     const nodes = this.skillNames.replace(this.referenceLabels.replace(input.nodes))
     this.store.replace(nodes)
-    this.order = orderedVisibleChatNodes(nodes).map(node => node.key)
+    this.order = orderedVisibleChatNodes(this.displayedNodes(nodes)).map(node => node.key)
     this.locations.rebuild(this.order, this.store)
     this.store.replaceProcesses(this.order, this.locations)
     this.store.settleBottom(input.timeline.turnOrder, this.locations)
@@ -1164,7 +1194,7 @@ export class ChatSnapshotBuilder implements ConversationViewBuilder<ChatConversa
     this.store.upsert(upserts)
     let changedTurnOrders: readonly number[] = EMPTY_TURNS
     if (structural) {
-      const next = orderedVisibleChatNodes(this.store.values()).map(node => node.key)
+      const next = orderedVisibleChatNodes(this.displayedNodes(this.store.values())).map(node => node.key)
       this.order = sameReferences(this.order, next) ? this.order : next
       changedTurnOrders = this.locations.rebuild(this.order, this.store)
     }
@@ -1230,6 +1260,14 @@ function locationIdentity(location: ConversationLocation): string {
   return `${location.kind}:${coordinates.turn ?? ''}:${coordinates.step ?? ''}`
 }
 
+/** Display inputs the inherited-turns filter reads on every rebuild. */
+export interface InheritedHistoryDisplay {
+  /** Saved display choice for turns a Session inherited from its fork source. */
+  readonly mode: InheritedHistoryMode
+  /** Whether the folded row currently shows the inherited turns. */
+  readonly expanded: boolean
+}
+
 /** Chat target factory contributed to the Conversation view registry. */
 export const chatViewDefinition: ConversationViewDefinition<ChatConversationViewNode, ChatSnapshot> = {
   target: 'chat',
@@ -1241,6 +1279,9 @@ export const chatViewDefinition: ConversationViewDefinition<ChatConversationView
  * Register the incremental Chat target builder.
  * @param ctx - owning UI Conversation context.
  */
-export function registerChatConversationView(ctx: Context): void {
-  ctx.uiConversation.views.register(chatViewDefinition)
+export function registerChatConversationView(
+  ctx: Context,
+  display: () => InheritedHistoryDisplay = () => ({ mode: 'collapse', expanded: false }),
+): void {
+  ctx.uiConversation.views.register({ ...chatViewDefinition, create: () => new ChatSnapshotBuilder(display) })
 }

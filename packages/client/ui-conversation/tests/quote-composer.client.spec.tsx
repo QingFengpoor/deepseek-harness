@@ -213,6 +213,36 @@ describe('QuoteNode composer lifecycle', () => {
     shell.editor.getEditorState().read(() => { expect($getRoot().getTextContent()).toBe('') })
   })
 
+  it('numbers annotated quotes in insertion order, keeps numbering after removal, and sends the markers', async () => {
+    const { shell, sink } = bench()
+    const mirrored: DraftSnapshot[] = []
+    shell.bindDraftPersistence((document) => { mirrored.push(document) })
+    expect(shell.actions.insertQuote('first source', undefined, { annotate: true, source: 'group:t-1' })).toBe(true)
+    expect(shell.actions.insertQuote('second source', undefined, { annotate: true })).toBe(true)
+    expect(mirrored.at(-1)?.quotes?.map(quote => quote.annotation)).toEqual([
+      { seq: 1, source: 'group:t-1' },
+      { seq: 2 },
+    ])
+    const [first] = quoteKeys(shell)
+    shell.editor.dispatchCommand(REMOVE_QUOTE_COMMAND, first!)
+    await vi.waitFor(() => {
+      expect(shell.draftSnapshot.quotes?.map(quote => quote.annotation?.seq)).toEqual([2])
+    })
+    shell.editor.update(() => { $getRoot().selectEnd() }, { discrete: true })
+    expect(shell.actions.insertQuote('third source', undefined, { annotate: true })).toBe(true)
+    expect(shell.draftSnapshot.quotes?.map(quote => quote.annotation?.seq)).toEqual([2, 3])
+    const persisted = shell.draftSnapshot
+    const restored = bench().shell
+    restored.setDraft(persisted)
+    expect(restored.draftSnapshot).toEqual(persisted)
+    shell.submit('queue')
+    expect(sink).toHaveBeenCalledWith(
+      '> second source\n>\n> 【批注 2】\n\n> third source\n>\n> 【批注 3】',
+      [], 'queue', expect.any(AbortSignal), expect.any(Function),
+    )
+    await vi.waitFor(() => { expect(shell.snapshot.draft).toBe('') })
+  })
+
   it('keeps adjacent quotes separated in model text', () => {
     const { shell, sink } = bench()
     shell.insertQuote('first')

@@ -9,6 +9,7 @@ import type { DraftReference, DraftSnapshot, Occurrence } from '../src/client/co
 import type {
   CommandClaim, DraftAttachmentId, InputTriggerController, PickOutcome, SubmitOutcome,
 } from '../src/client/contract/input.ts'
+import { formatAnnotatedQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { parseStoredDraft, resolveDraftInput, snapshotDraft } from '../src/client/draft.ts'
 import { scanTextRefs } from '../src/client/input/decorations.ts'
 import { ReferenceChipNode } from '../src/client/input/editor/chip-node.tsx'
@@ -147,6 +148,26 @@ describe('draft document values', () => {
     expect(shell.snapshot.draft).toBe(text)
     expect(shell.draftSnapshot).toEqual(expected)
     expect(chips(shell)).toEqual([])
+  })
+
+  it('round-trips an annotated quote through storage and keeps its ordinal', () => {
+    const quoteText = '被引用的原文'
+    const span = formatAnnotatedQuoteText(quoteText, { seq: 3, comment: '先看这里' })
+    const snapshot = {
+      text: `${span} `,
+      references: [],
+      quotes: [{
+        offset: 0,
+        length: span.length,
+        text: quoteText,
+        annotation: { seq: 3, comment: '先看这里', source: 'group:t-1' },
+      }],
+    }
+    expect(parseStoredDraft(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot)
+    const shell = makeShell()
+    shell.setDraft(snapshot)
+    expect(shell.draftSnapshot.quotes?.[0]?.annotation)
+      .toEqual({ seq: 3, comment: '先看这里', source: 'group:t-1' })
   })
 
   it('copies a structured input independently of its caller', () => {

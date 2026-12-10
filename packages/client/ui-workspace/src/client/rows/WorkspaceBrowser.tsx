@@ -19,10 +19,12 @@ import {
 } from 'react'
 import clsx from 'clsx'
 import { WorkspaceDialogs } from './WorkspaceDialogs.tsx'
+import { CreateGroupDialog } from './CreateGroupDialog.tsx'
+import { RootsDialog } from './RootsDialog.tsx'
 import {
   AnimatedRows, HoverCardGroup, IconArchiveCheckOutlineRegular, IconArchiveOffOutlineRegular, IconArchiveOutlineRegular,
   IconChevronsUpDownOutlineRegular, IconClockOutlineRegular, IconCloseFillRegular,
-  IconFlatListOutlineRegular, IconFolderCloseRegular, IconProjectAddOutlineRegular,
+  IconFlatListOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular, IconGaugeOutlineRegular, IconProjectAddOutlineRegular,
   IconQueueOutlineRegular, IconSearchOutlineRegular, IconSlidersTwoOutlineRegular,
   IconWorkspaceTreeOutlineRegular, Menu, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -37,7 +39,7 @@ import type { DirectoryFlowOwnerProps, WorkspaceBrowserProps } from '../contract
 import type { ArchivedFilter, GroupNode, SessionNode, SessionOrderBy, SessionRowState } from '../tree.ts'
 import {
   currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
-  owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY,
+  owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, UNGROUPED_KEY, workspaceLabel,
 } from '../tree.ts'
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
@@ -141,11 +143,18 @@ function useNativeDragAcceptance(active: boolean): void {
 }
 
 /** Grouping, ordering, and archived-filter menu; own open state so it resets with the wide chrome. */
-function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrderPick, onArchivedFilterPick, t }: {
+function ViewOptionsMenu({
+  groupBy, groupsByActive, orderBy, archivedFilter,
+  onGroupPick, onOrderPick, onGroupOrderPick, onArchivedFilterPick, t,
+}: {
   groupBy: SessionGroupBy
   orderBy: SessionOrderBy
   archivedFilter: ArchivedFilter
   onGroupPick: (mode: SessionGroupBy) => void
+  /** Multi-root patch: whether groups sort by newest Session instead of remaining (created) order. */
+  groupsByActive: boolean
+  /** Switch group ordering; entering 'active' leaves the flat list for grouped view. */
+  onGroupOrderPick: (mode: 'created' | 'active') => void
   onOrderPick: (mode: SessionOrderBy) => void
   onArchivedFilterPick: (filter: ArchivedFilter) => void
   t: WorkspaceBrowserProps['t']
@@ -158,8 +167,11 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
     else if (id === 'hide-archived') onArchivedFilterPick('default')
     else if (id === 'show-archived') onArchivedFilterPick('show')
     else if (id === 'only-archived') onArchivedFilterPick('only')
+    // Multi-root patch: the two group-order rows pick how groups are ordered.
+    else if (id === 'active-workspaces') onGroupOrderPick('active')
+    else if (id === 'workspace-order') onGroupOrderPick('created')
     setOpen(false)
-  }, [onArchivedFilterPick, onGroupPick, onOrderPick])
+  }, [onArchivedFilterPick, onGroupOrderPick, onGroupPick, onOrderPick])
   return (
     <Menu
       open={open}
@@ -169,6 +181,14 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
         { id: 'workspace', label: t('groupBy.workspace'), icon: <IconFolderCloseRegular /> },
         { id: 'workspace-tree', label: t('groupBy.workspaceTree'), icon: <IconWorkspaceTreeOutlineRegular /> },
         { id: 'flat', label: t('groupBy.flat'), icon: <IconFlatListOutlineRegular /> },
+        // Multi-root patch: two exclusive rows for the Workspace group order,
+        // so the default order is a visible, clickable choice again.
+        ...(groupBy === 'flat'
+          ? []
+          : [
+            { id: 'active-workspaces', label: t('groupBy.activeWorkspaces'), icon: <IconGaugeOutlineRegular /> },
+            { id: 'workspace-order', label: t('groupBy.workspaceOrder'), icon: <IconFolderCloseRegular /> },
+          ]),
         { type: 'separator' as const, id: 'order-by-separator' },
         { type: 'label' as const, id: 'order-by', text: t('orderBy.label') },
         { id: 'manual', label: t('orderBy.manual'), icon: <IconChevronsUpDownOutlineRegular /> },
@@ -183,6 +203,7 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
         groupBy,
         orderBy,
         { default: 'hide-archived', show: 'show-archived', only: 'only-archived' }[archivedFilter],
+        ...(groupBy === 'flat' ? [] : [groupsByActive ? 'active-workspaces' : 'workspace-order']),
       ]}
       onSelect={selectOption}
       align="end"
@@ -335,16 +356,20 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
   readonly parents: ReadonlyMap<string, WorkspaceId | undefined>
   readonly dropWatermarks: (drop: (key: string) => boolean) => void
   readonly setGroupExpanded: (key: string, expanded: boolean) => void
-  readonly startSession: (workspaceId: WorkspaceId) => void
+  readonly startSession: (workspaceId: WorkspaceId, options?: { rootPath?: string }) => void
 }) {
   const toggle = useCallback((): void => {
     if (group.expanded) dropWatermarks(key => withinGroupOf(parents, key, group.key))
     setGroupExpanded(group.key, !group.expanded)
   }, [dropWatermarks, group.expanded, group.key, parents, setGroupExpanded])
-  const create = useCallback((workspaceId: WorkspaceId): void => {
+  const create = useCallback((rootPath?: string): void => {
+    if (group.workspaceId === undefined) return
     setGroupExpanded(group.key, true)
-    startSession(workspaceId)
-  }, [group.key, setGroupExpanded, startSession])
+    // Multi-root patch: the row may start the Session in a chosen Workspace root; the
+    // primary root stays a one-argument call so existing callers see the same shape.
+    if (rootPath === undefined) startSession(group.workspaceId)
+    else startSession(group.workspaceId, { rootPath })
+  }, [group.key, group.workspaceId, setGroupExpanded, startSession])
   return <ProjectRowItem {...rest} group={group} onToggle={toggle} onCreate={create} />
 }
 
@@ -947,6 +972,12 @@ export function WorkspaceBrowser({
   notifyArchivedNotOpenable,
   renameWorkspace, useWorkspaceActionRequest, settleWorkspaceAction,
   deleteWorkspace,
+  addPath,
+  removePath,
+  rootSessions,
+  migrateRootSessions,
+  setPrimaryPath,
+  pickDirectory,
   insertWorkspaceBefore,
   unarchiveSession,
   createWorkspace,
@@ -993,6 +1024,7 @@ export function WorkspaceBrowser({
   // Persisted view blobs written before the archived filter existed rehydrate
   // without the field; they read as the default hide-archived view.
   const archivedFilter = useStore(s => s.archivedFilter ?? 'default')
+  const groupsByActive = useStore(s => s.groupsByActive ?? false)
   const groupExpansion = useStore(s => s.groupExpansion)
   const sessionOrderByAccount = useStore(s => s.sessionOrderByAccount)
   // Archived sessions are not openable: the row stays visible under the
@@ -1034,6 +1066,25 @@ export function WorkspaceBrowser({
       ),
     }
   }), [currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, workspaces])
+  // Multi-root patch: "group by active" reorders only what is rendered; the
+  // registry display order (and the workspace drag that writes it) is untouched.
+  // Array.prototype.sort is stable, so ties keep registry order.
+  const orderedGroups = useMemo(() => {
+    if (!groupsByActive) return orderedWorkspaces
+    const archived = new Set(archivedSessionIds)
+    // The trailing blank holds the latest write timestamp of its Workspace, so
+    // it must not decide the order: only Sessions with content count.
+    const newestOf = (memberIds: readonly SessionId[]): number => {
+      let latest = Number.NEGATIVE_INFINITY
+      for (const id of memberIds) {
+        const summary = list.byId[id]
+        if (summary === undefined || summary.blank || archived.has(id)) continue
+        latest = Math.max(latest, summary.updatedAt)
+      }
+      return latest
+    }
+    return [...orderedWorkspaces].sort((a, b) => newestOf(b.sessionIds) - newestOf(a.sessionIds))
+  }, [archivedSessionIds, groupsByActive, list.byId, orderedWorkspaces])
   const orderedUngroupedSessionIds = useMemo(() => {
     const baseOrder = orderBy === 'updated'
       ? orderByRecency(ungroupedMemberIds, list.byId)
@@ -1138,7 +1189,12 @@ export function WorkspaceBrowser({
   const searchInput = useRef<HTMLInputElement | null>(null)
   // The list area is this section's own vertical scroller; the sidebar hands wheel
   // scrolling over its viewport to it once the navigation has moved away.
-  const { bindScrollerRef } = useSectionScroller()
+  // rc.5's sidebar supplies this through the section hook context; older
+  // shells, and a slot that did not receive the hook, must still render the
+  // browser rather than letting the whole sidebar throw.
+  const bindScrollerRef = typeof useSectionScroller === 'function'
+    ? useSectionScroller().bindScrollerRef
+    : () => {}
   const focusSearch = useCallback(() => {
     searchInput.current?.focus({ preventScroll: true })
   }, [])
@@ -1244,6 +1300,216 @@ export function WorkspaceBrowser({
     }
   }, [normalizedQuery, searchSessions])
 
+  // Multi-root creation dialog. The first root is primary; more roots can be
+  // appended before the Host create call.
+  const [createOpen, setCreateOpen] = useState(false)
+  const [createRoots, setCreateRoots] = useState<readonly string[]>([])
+  const [createTitle, setCreateTitle] = useState('')
+  const [createPathDraft, setCreatePathDraft] = useState('')
+  const [createBusy, setCreateBusy] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const openCreate = useCallback(() => {
+    setCreateRoots([])
+    setCreateTitle('')
+    setCreatePathDraft('')
+    setCreateError(null)
+    setCreateOpen(true)
+  }, [])
+  const closeCreate = useCallback(() => {
+    if (createBusy) return
+    setCreateOpen(false)
+    setCreateError(null)
+  }, [createBusy])
+  const addCreateRoot = useCallback(async (): Promise<void> => {
+    if (createBusy) return
+    setCreateBusy(true)
+    setCreateError(null)
+    try {
+      const path = await pickDirectory()
+      if (path !== null) {
+        setCreateRoots(previous => previous.includes(path)
+          ? previous
+          : [...previous, path])
+      }
+    } catch (reason: unknown) {
+      setCreateError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+    } finally {
+      setCreateBusy(false)
+    }
+  }, [createBusy, pickDirectory, t])
+  const addCreatePath = useCallback((raw: string): void => {
+    const path = raw.trim()
+    if (path === '') return
+    if (createRoots.includes(path)) {
+      setCreateError(t('roots.duplicate'))
+      return
+    }
+    setCreateRoots(previous => [...previous, path])
+    setCreatePathDraft('')
+    setCreateError(null)
+  }, [createRoots, t])
+  const changeCreateTitle = useCallback((title: string): void => {
+    setCreateTitle(title)
+    setCreateError(null)
+  }, [])
+  const changeCreatePathDraft = useCallback((draft: string): void => {
+    setCreatePathDraft(draft)
+    setCreateError(null)
+  }, [])
+  const removeCreateRoot = useCallback((path: string): void => {
+    setCreateRoots(previous => previous.filter(candidate => candidate !== path))
+  }, [])
+  const submitCreate = useCallback(async (): Promise<void> => {
+    if (createBusy) return
+    const roots = [...createRoots]
+    const draft = createPathDraft.trim()
+    if (draft !== '' && !roots.includes(draft)) roots.push(draft)
+    if (roots.length === 0) {
+      setCreateError(t('workspace.createGroup.empty'))
+      return
+    }
+    setCreateBusy(true)
+    setCreateError(null)
+    try {
+      const title = createTitle.trim()
+      const workspace = await createWorkspace({
+        paths: roots,
+        ...(title === '' ? {} : { title }),
+      })
+      setCreateOpen(false)
+      startSession(workspace.workspaceId, { clearPreviousDraft: false })
+    } catch (reason: unknown) {
+      setCreateError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setCreateBusy(false)
+    }
+  }, [createBusy, createPathDraft, createRoots, createTitle, createWorkspace, startSession, t])
+
+  // Root-management dialog. It survives row collapse and follows the live
+  // Workspace projection, so add/remove/primary mutations re-render the list.
+  const [rootsTargetId, setRootsTargetId] = useState<WorkspaceId | null>(null)
+  const rootsTarget = rootsTargetId === null
+    ? undefined
+    : workspaces.find(workspace => workspace.workspaceId === rootsTargetId)
+  const [rootsBusy, setRootsBusy] = useState<string | null>(null)
+  const [rootsError, setRootsError] = useState<string | null>(null)
+  const [rootPathDraft, setRootPathDraft] = useState('')
+  const [rootRemoveTarget, setRootRemoveTarget] = useState<string | null>(null)
+  const [rootMigrateTarget, setRootMigrateTarget] = useState<string | null>(null)
+  // The workspace context menu opens this dialog through the shared action
+  // request; closing it settles that request so a later open is a fresh one.
+  const rootsRequestId = workspaceActionRequest?.action === 'roots' ? workspaceActionRequest.workspaceId : null
+  useEffect(() => {
+    if (rootsRequestId !== null) setRootsTargetId(rootsRequestId)
+  }, [rootsRequestId])
+  const closeRoots = useCallback(() => {
+    if (rootsBusy !== null) return
+    settleWorkspaceAction()
+    setRootsTargetId(null)
+    setRootsError(null)
+    setRootRemoveTarget(null)
+    setRootPathDraft('')
+  }, [rootsBusy, settleWorkspaceAction])
+  const addRoot = useCallback(async (): Promise<void> => {
+    if (rootsTarget === undefined || rootsBusy !== null) return
+    const workspaceId = rootsTarget.workspaceId
+    setRootsBusy('add')
+    setRootsError(null)
+    try {
+      const path = await pickDirectory()
+      if (path !== null) await addPath(workspaceId, path)
+    } catch (reason: unknown) {
+      setRootsError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+    } finally {
+      setRootsBusy(null)
+    }
+  }, [addPath, pickDirectory, rootsBusy, rootsTarget])
+  const addRootPath = useCallback(async (): Promise<void> => {
+    if (rootsTarget === undefined || rootsBusy !== null) return
+    const path = rootPathDraft.trim()
+    if (path === '') return
+    if (rootsTarget.paths.includes(path)) {
+      setRootsError(t('roots.duplicate'))
+      return
+    }
+    const workspaceId = rootsTarget.workspaceId
+    setRootsBusy('manual')
+    setRootsError(null)
+    try {
+      await addPath(workspaceId, path)
+      setRootPathDraft('')
+    } catch (reason: unknown) {
+      setRootsError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+    } finally {
+      setRootsBusy(null)
+    }
+  }, [addPath, pickDirectory, rootPathDraft, rootsBusy, rootsTarget, t])
+  const removeRoot = useCallback(async (path: string, migrateTo?: string): Promise<void> => {
+    if (rootsTarget === undefined || rootsBusy !== null) return
+    const workspaceId = rootsTarget.workspaceId
+    setRootsBusy(path)
+    setRootsError(null)
+    try {
+      if (migrateTo !== undefined) {
+        const moved = await migrateRootSessions(workspaceId, path, migrateTo)
+        if (moved.failed > 0) {
+          setRootsError(t('roots.migrateFailed', { message: `${moved.failed}` }))
+          return
+        }
+      }
+      await removePath(workspaceId, path)
+      setRootRemoveTarget(null)
+      setRootMigrateTarget(null)
+    } catch (reason: unknown) {
+      setRootsError(t('roots.removeFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+    } finally {
+      setRootsBusy(null)
+    }
+  }, [removePath, rootsBusy, rootsTarget, t])
+  const makePrimary = useCallback(async (path: string): Promise<void> => {
+    if (rootsTarget === undefined || rootsBusy !== null) return
+    const workspaceId = rootsTarget.workspaceId
+    setRootsBusy(path)
+    setRootsError(null)
+    try {
+      await setPrimaryPath(workspaceId, path)
+    } catch (reason: unknown) {
+      setRootsError(t('roots.primaryFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+    } finally {
+      setRootsBusy(null)
+    }
+  }, [rootsBusy, rootsTarget, setPrimaryPath, t])
+
+  const changeRootPathDraft = useCallback((draft: string): void => {
+    setRootPathDraft(draft)
+    setRootsError(null)
+  }, [])
+  /** Open or dismiss one root's removal confirmation; dismissing clears the migrate choice too. */
+  const requestRootRemove = useCallback((path: string | null): void => {
+    setRootRemoveTarget(path)
+    if (path === null) setRootMigrateTarget(null)
+  }, [])
+  /** Group ordering: entering `active` leaves the flat list for the grouped view. */
+  const pickGroupOrder = useCallback((mode: 'created' | 'active'): void => {
+    if (mode === 'active') actions.setGroupBy('workspace')
+    actions.setGroupsByActive(mode === 'active')
+  }, [actions])
+  // The dialog props are synchronous; these wrappers drop the returned promises
+  // so an async mutation is not passed where a void handler is expected.
+  const runSubmitCreate = useCallback((): void => { void submitCreate() }, [submitCreate])
+  const runAddCreateRoot = useCallback((): void => { void addCreateRoot() }, [addCreateRoot])
+  const runAddCreatePath = useCallback((raw: string): void => { addCreatePath(raw) }, [addCreatePath])
+  const runMakePrimary = useCallback((path: string): void => { void makePrimary(path) }, [makePrimary])
+  const runRemoveRoot = useCallback((path: string, migrateTo?: string): void => {
+    void removeRoot(path, migrateTo)
+  }, [removeRoot])
+  const runAddRoot = useCallback((): void => { void addRoot() }, [addRoot])
+  const runAddRootPath = useCallback((): void => { void addRootPath() }, [addRootPath])
+  const countRootSessions = useCallback(
+    (workspaceId: WorkspaceId, path: string): number => rootSessions(workspaceId, path).length,
+    [rootSessions],
+  )
+
   // The search results' restore button; the row actions own the rest of the
   // Session verbs as slot entries.
   const onSessionUnarchive = useCallback((sessionId: SessionNode['id']) => {
@@ -1332,10 +1598,12 @@ export function WorkspaceBrowser({
           {wide && (
             <ViewOptionsMenu
               groupBy={groupBy}
+              groupsByActive={groupsByActive}
               orderBy={orderBy}
               archivedFilter={archivedFilter}
               onGroupPick={actions.setGroupBy}
               onOrderPick={pickOrder}
+              onGroupOrderPick={pickGroupOrder}
               onArchivedFilterPick={actions.setArchivedFilter}
               t={t}
             />
@@ -1343,6 +1611,16 @@ export function WorkspaceBrowser({
           {/* Adding is the button's one action, so a composition with no
               picking affordance has nothing to offer here: the region hides the
               button rather than leaving a dead one in the header. */}
+          <Tooltip label={t('workspace.createGroup')} side="bottom" delayMs={500}>
+            <button
+              type="button"
+              className={css.iconButton}
+              aria-label={t('workspace.createGroup')}
+              onClick={openCreate}
+            >
+              <IconFolderOpenRegular size={wide ? 16 : 18} />
+            </button>
+          </Tooltip>
           {directoryFlowAvailable && (
             <Tooltip label={t('workspace.add')} shortcutKeys={addShortcut?.keys} side="bottom" delayMs={500} portal>
               <button
@@ -1451,7 +1729,7 @@ export function WorkspaceBrowser({
                 renderSlot={renderSlot}
                 renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
                 useContextMenuOpener={useContextMenuOpener}
-                workspaces={orderedWorkspaces}
+                workspaces={orderedGroups}
                 ungroupedSessionIds={orderedUngroupedSessionIds}
                 workspaceReady={workspaceReady}
                 nestWorkspaces={groupBy === 'workspace-tree'}
@@ -1472,9 +1750,48 @@ export function WorkspaceBrowser({
             ))}
       </div>
 
-      {workspaceActionRequest !== null && <WorkspaceDialogs key={`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`}
+      {workspaceActionRequest !== null && workspaceActionRequest.action !== 'roots' && <WorkspaceDialogs key={`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`}
         request={workspaceActionRequest} workspaces={workspaces} renameWorkspace={renameWorkspace} deleteWorkspace={deleteWorkspace}
         settleWorkspaceAction={settleWorkspaceAction} t={t} />}
+      <CreateGroupDialog
+        open={createOpen}
+        busy={createBusy}
+        roots={createRoots}
+        title={createTitle}
+        pathDraft={createPathDraft}
+        error={createError}
+        onClose={closeCreate}
+        onSubmit={runSubmitCreate}
+        onTitleChange={changeCreateTitle}
+        onPathDraftChange={changeCreatePathDraft}
+        onAddPath={runAddCreatePath}
+        onAddRoot={runAddCreateRoot}
+        onRemoveRoot={removeCreateRoot}
+        workspaceLabel={workspaceLabel}
+        t={t}
+      />
+
+      <RootsDialog
+        open={rootsTarget !== undefined}
+        busy={rootsBusy}
+        target={rootsTarget}
+        pathDraft={rootPathDraft}
+        error={rootsError}
+        removeTarget={rootRemoveTarget}
+        migrateTarget={rootMigrateTarget}
+        onClose={closeRoots}
+        onMakePrimary={runMakePrimary}
+        onRemoveRoot={runRemoveRoot}
+        onAddRoot={runAddRoot}
+        onAddPath={runAddRootPath}
+        onPathDraftChange={changeRootPathDraft}
+        onRequestRemove={requestRootRemove}
+        onMigrateChange={setRootMigrateTarget}
+        sessionCount={countRootSessions}
+        workspaceLabel={workspaceLabel}
+        t={t}
+      />
+
     </div>
   )
 }

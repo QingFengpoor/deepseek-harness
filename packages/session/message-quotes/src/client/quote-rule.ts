@@ -1,10 +1,12 @@
-/** Markdown blockquotes produce atomic quote nodes and inline separator replacements. */
+/** Markdown blockquotes produce atomic quote nodes and decoded boundary separators. */
 import { messageQuoteRanges, quoteTextOf } from './quote-text.ts'
+import { parseQuoteAnnotation } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { QuoteAnnotation } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UserTextNode, UserTextRule } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   interface UserTextDataMap {
-    quote: { readonly text: string }
+    quote: { readonly text: string; readonly annotation?: QuoteAnnotation }
   }
 }
 
@@ -26,7 +28,12 @@ export const quoteRule: UserTextRule<'quote'> = {
       const leading = before >= from ? separator(text, before, range.start) : undefined
       if (leading !== undefined) return leading
       if (range.start >= from) {
-        return { id: 'quote', start: range.start, end: range.end, data: { text: quoteTextOf(text.slice(range.start, range.end)) } }
+        const decoded = quoteTextOf(text.slice(range.start, range.end))
+        const parsed = parseQuoteAnnotation(decoded)
+        return {
+          id: 'quote', start: range.start, end: range.end,
+          data: parsed === null ? { text: decoded } : { text: parsed.text, annotation: parsed.annotation },
+        }
       }
       let after = range.end
       while (text[after] === '\n') after++

@@ -239,6 +239,31 @@ describe('sessions.fork', () => {
     }
   })
 
+  it('carries newer permission settings while excluding an unfinished turn for a side chat', async () => {
+    const ctx = await composed()
+    try {
+      const source = await createLiveSession(ctx, { id: sid('side-chat-source'), meta: { cwd: '/proj' } })
+      source.append('sandbox/mode', { mode: 'danger-full-access' })
+      source.append('turn/start', { turn: 1 })
+      source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      source.append('turn/start', { turn: 2 })
+      source.append('sandbox/mode', { mode: 'workspace-write' })
+      const result = await (await remote(ctx)).fork({ sessionId: source.id, inheritCurrentPermissions: true })
+
+      if (!result.ok) throw result.error
+      // The data fork has no seed injection point, so the permission events are appended
+      // to the child's own log; the assertion reads what the child actually holds.
+      const child = ctx.sessions.get(brandString<SessionId>(result.value.sessionId))!
+      expect(child.inheritedEventCount).toBe(3)
+      const carried = [...child.ownEvents()].filter(event => event.type === 'sandbox/mode')
+      expect(carried.at(-1)).toMatchObject({ type: 'sandbox/mode', data: { mode: 'workspace-write' } })
+      expect(child.snapshotEvents()).not.toContainEqual(
+        expect.objectContaining({ type: 'turn/start', data: { turn: 2 } }))
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('forks a resident Session without consulting disk metadata or requiring a live Agent', async () => {
     const ctx = await composed()
     try {

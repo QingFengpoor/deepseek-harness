@@ -13,7 +13,7 @@ import { registerPlainText } from '@lexical/plain-text'
 import { createEmptyHistoryState, registerHistory } from '@lexical/history'
 import type { HistoryState } from '@lexical/history'
 import { mergeRegister } from '@lexical/utils'
-import type { DraftQuote, DraftReference, ReferenceInsert } from '../../contract/draft-editor.ts'
+import type { DraftQuote, DraftQuoteAnnotation, DraftReference, ReferenceInsert } from '../../contract/draft-editor.ts'
 import type { CommandClaim } from '../../contract/input.ts'
 import { QuoteNode, $createQuoteNode, $isQuoteNode, REMOVE_QUOTE_COMMAND } from './QuoteNode.tsx'
 import type { QuoteNodeLabels } from './QuoteNode.tsx'
@@ -369,14 +369,26 @@ export class DraftEditorRuntime {
    * @param text - nonblank selected transcript text.
    * @param labels - current localized editor controls.
    * @param summary - readable display shown instead of the text.
+   * @param annotate - when set, assign the next draft ordinal and mark the quote.
    * @returns whether the insertion position accepted the node.
    */
-  insertQuote(text: string, labels: QuoteNodeLabels, summary?: QuoteSummary): boolean {
+  insertQuote(text: string, labels: QuoteNodeLabels, summary?: QuoteSummary,
+    annotate?: { annotate?: boolean; source?: string }): boolean {
     let applied = false
     this.applyEdit(() => {
       const projection = $projectComposer(key => this.occurrenceIdOf(key))
       const at = projection.selection?.end ?? projection.detectText.length
-      applied = $replaceDetectSpanWithNodes({ start: at, end: at }, [$createQuoteNode(text, labels, summary), $createTextNode(' ')])
+      let annotation: DraftQuoteAnnotation | undefined
+      if (annotate?.annotate === true) {
+        const nextSeq = projection.quotes.reduce(
+          (max, quote) => Math.max(max, quote.annotation?.seq ?? 0), 0) + 1
+        annotation = {
+          seq: nextSeq,
+          ...(annotate.source === undefined ? {} : { source: annotate.source }),
+        }
+      }
+      applied = $replaceDetectSpanWithNodes({ start: at, end: at },
+        [$createQuoteNode(text, labels, summary, annotation), $createTextNode(' ')])
     }, PASTE_TAG)
     return applied
   }
@@ -472,7 +484,7 @@ export class DraftEditorRuntime {
         const occurrence = span.value
         appendText(draft.slice(cursor, occurrence.offset))
         if (span.kind === 'quote') {
-          paragraph.append($createQuoteNode(span.value.text, labels, span.value.summary))
+          paragraph.append($createQuoteNode(span.value.text, labels, span.value.summary, span.value.annotation))
           cursor = occurrence.offset + occurrence.length
           continue
         }

@@ -56,6 +56,13 @@ export interface ConversationBinding {
    */
   activate(target: string): void
   /**
+   * Rebuild every active target against the current registry and display state.
+   * Owners call this after an input that changes how existing Nodes are
+   * presented (a display preference), because no event arrives to flush one.
+   * Optional so partial test fixtures and non-following bindings stay valid.
+   */
+  rebuild?(): void
+  /**
    * Resolve one target-owned snapshot source.
    * The first subscriber activates the target unless shell selection already
    * activated it; activation lasts for the remaining Session lifetime.

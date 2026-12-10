@@ -95,6 +95,13 @@ export interface MenuContribution<K extends keyof ContextMenuTargetMap> {
   readonly target: K
   readonly order: number
   /**
+   * Shadowing rank for this target and id, ascending, default 0. The lowest
+   * rank resolves and renders; a non-finite rank is rejected, and registering
+   * another contribution at the same rank and id fails. A shadowing contributor that unloads hands the id back
+   * to the next lowest rank, so shipped actions return when a plugin goes away.
+   */
+  readonly priority?: number
+  /**
    * Reactive inputs that re-resolve actions for the same captured target.
    * @param target - clicked object.
    * @returns sources owned by the contributing feature; unsubscribed on dismissal or unload.
@@ -130,7 +137,8 @@ export interface ContextMenus {
   /** Target kinds with registered contributions; updates synchronously on registration and withdrawal, without resolving actions. */
   readonly registeredKinds: ObservableSnapshot<readonly (keyof ContextMenuTargetMap)[]>
   /**
-   * Register for subsequent openings; unloading withdraws actions and aborts their queries. Duplicate ids within a target fail.
+   * Register for subsequent openings; unloading withdraws actions and aborts their queries.
+   * A lower `priority` shadows the same target and id; a duplicate at the same rank fails.
    * @param contribution - target provider.
    * @returns unregister.
    */

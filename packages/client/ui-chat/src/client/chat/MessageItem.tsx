@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InjectFace, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { UserTextFacts } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   DisclosureRow, IconBranchOutlineRegular, IconWarningOutlineRegular, IconWifiOffOutlineRegular, IconWifiOutlineRegular,
@@ -10,7 +11,10 @@ import {
 import type {
   ChatNodeOwnerProps, ChatNodeViewProps, ChatViewSlotProps, UserContentAttachment, UserContentData, UserContentInput,
 } from '../contract/slots.ts'
+import type { InheritedHistoryMode } from '../../chat-settings.ts'
 import type { ModelRetryNode, TurnErrorNode, UserMessageNode } from '../contract/snapshot.ts'
+import { locationCoordinates } from '../conversation-nodes/common.ts'
+import { countOutlineTurnsBefore } from './turn-rail-items.ts'
 import { CommandStatusRow } from './CommandStatusRow.tsx'
 import { CompactionItem, type CompactionRowInjected } from './CompactionItem.tsx'
 import { ContextInjectionRow } from './ContextInjectionRow.tsx'
@@ -169,6 +173,9 @@ function TurnErrorItem({ node, t }: {
       <div className={css.turnErrorCopy}>
         <span className={css.turnErrorTitle}>{node.code === 'ACCOUNT_SIGNED_OUT' || node.code === 'INTERRUPTED' ? t('message.taskStopped') : t('message.turnError')}</span>
         <span className={css.turnErrorMessage}>{failureMessage(node.message, node.code, t)}</span>
+        {node.code === 'WORKING_DIRECTORY_UNAVAILABLE' || node.code === 'WORKING_DIRECTORY_NOT_FOUND' || node.code === 'WORKING_DIRECTORY_INVALID'
+          ? <span className={css.turnErrorHint}>{t('message.turnError.workingDirectory')}</span>
+          : null}
       </div>
       {node.code !== undefined && node.code !== 'INTERRUPTED' && <code className={css.turnErrorCode}>{node.code}</code>}
     </div>
@@ -430,14 +437,68 @@ export const CompactionNodeView = memo(function CompactionNodeView({
   return <CompactionItem node={data} openCompaction={available ? openCompaction : undefined} t={t} />
 })
 
-/** Divider between a forked Session's inherited history and its own messages. */
-export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({ t }: ChatNodeViewProps<'inherited-history'>) {
+/** Registration-side inherited-turns disclosure face. */
+export interface InheritedHistoryNodeInjected {
+  hooks: {
+    /** Whether the folded row currently shows the inherited turns. */
+    inheritedExpanded: ObservableSnapshot<boolean>
+    /** Saved display choice; `show` keeps the plain divider and offers no fold. */
+    inheritedHistory: ObservableSnapshot<InheritedHistoryMode>
+  }
+  /** Fold or expand the inherited turns. */
+  toggleInheritedHistory: () => void
+}
+
+/**
+ * Boundary between a forked Session's inherited history and its own messages.
+ * While folded it reads as one row that expands the inherited turns in place.
+ */
+export const InheritedHistoryNodeView = memo(function InheritedHistoryNodeView({
+  node, useChat, useProjection, t, useInheritedExpanded, useInheritedHistory, toggleInheritedHistory,
+}: ChatNodeViewProps<'inherited-history'> & Partial<InjectFace<InheritedHistoryNodeInjected>>) {
+  const mode = useInheritedHistory === undefined ? 'show' : useInheritedHistory(value => value)
+  const expanded = useInheritedExpanded === undefined ? true : useInheritedExpanded(value => value)
+  const markerSeq = node.anchorSeq
+  // The host outline covers the whole log; the loaded window may hold only part of the inherited Turns.
+  const outlineTurns = useProjection('turnOutline', outline => countOutlineTurnsBefore(outline, markerSeq))
+  // Fall back to the loaded window when the outline is absent or malformed.
+  const loadedTurns = useChat((snapshot) => {
+    const turns = new Set<number>()
+    for (const candidate of snapshot.nodes.values()) {
+      if (candidate.anchorSeq >= markerSeq) continue
+      const { turn } = locationCoordinates(candidate.location)
+      if (turn !== undefined) turns.add(turn)
+    }
+    return turns.size
+  })
+  const inheritedTurns = outlineTurns > 0 ? outlineTurns : loadedTurns
+  // Only the fold mode offers a disclosure; `show` keeps this row a plain divider.
+  const toggle = mode === 'show' ? undefined : toggleInheritedHistory
+  if (!expanded && toggle !== undefined) {
+    return (
+      <div className={css.inheritedHistoryRow} role="separator" aria-label={t('message.inheritedHistory')}>
+        <button
+          type="button"
+          className={css.inheritedHistoryToggle}
+          onClick={() => { toggle() }}
+        >
+          <IconBranchOutlineRegular className={css.inheritedHistoryIcon} />
+          <span className={css.inheritedHistoryLabel}>{t('message.inheritedHistoryCount', { count: inheritedTurns })}</span>
+        </button>
+      </div>
+    )
+  }
   return (
     <div className={css.inheritedHistoryRow} role="separator" aria-label={t('message.inheritedHistory')}>
       <span className={css.inheritedHistoryLine} aria-hidden />
-      <span className={css.inheritedHistoryCaption} aria-hidden>
-        <IconBranchOutlineRegular className={css.inheritedHistoryIcon} />
+      <span className={css.inheritedHistoryCaption}>
+        <IconBranchOutlineRegular className={css.inheritedHistoryIcon} aria-hidden />
         <span className={css.inheritedHistoryLabel}>{t('message.inheritedHistory')}</span>
+        {toggle === undefined ? null : (
+          <button type="button" className={css.inheritedHistoryToggle} onClick={() => { toggle() }}>
+            {t('message.inheritedHistoryFold')}
+          </button>
+        )}
       </span>
       <span className={css.inheritedHistoryLine} aria-hidden />
     </div>

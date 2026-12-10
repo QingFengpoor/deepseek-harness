@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { registerAssistantConversationNode } from './assistant.ts'
-import { registerChatConversationView } from './chat-snapshot-builder.ts'
+import { registerChatConversationView, type InheritedHistoryDisplay } from './chat-snapshot-builder.ts'
 import { registerCommandConversationNode } from './command.ts'
 import { registerCompactionConversationNode } from './compaction.ts'
 import { registerUnknownConversationFallback } from './fallback.ts'
@@ -19,8 +19,12 @@ import { processGroupDefinition } from './process-groups.ts'
 /**
  * Register the Chat business Definitions and target builder contributed by this package.
  * @param ctx - owning UI Conversation context.
+ * @param display - inherited-turns display inputs read by the Chat target builder.
  */
-export function registerConversationNodes(ctx: Context): void {
+export function registerConversationNodes(
+  ctx: Context,
+  display?: () => InheritedHistoryDisplay,
+): void {
   registerInboxConversationNodes(ctx)
   registerMessageConversationNode(ctx)
   registerRequestPromptConversationNode(ctx)
@@ -35,6 +39,6 @@ export function registerConversationNodes(ctx: Context): void {
   registerTurnMaxTokensConversationNode(ctx)
   registerTurnTailConversationNode(ctx)
   registerUnknownConversationFallback(ctx)
-  registerChatConversationView(ctx)
+  registerChatConversationView(ctx, display)
   ctx.uiConversation.groups.register(processGroupDefinition)
 }

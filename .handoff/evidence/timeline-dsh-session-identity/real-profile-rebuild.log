@@ -1,0 +1,29 @@
+✓ Lockfile passes supply-chain policies (verified 3h ago)
+Lockfile is up to date, resolution step is skipped
+Packages: +23
++++++++++++++++++++++++
+Progress: resolved 0, reused 1, downloaded 0, added 0
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: /home/qizhuo/.local/share/pnpm/store/v11
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 0, reused 23, downloaded 0, added 23, done
+
+dependencies:
++ @deepseek-ai/dsh-feishu 0.2.3-alpha.3
++ @deepseek-ai/dsh-timeline 0.2.3-alpha.3
++ @xrn1997/dsh-session-delete 0.8.1-dsh.1
++ dsh-feedback-sessions 0.1.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-feedback-sessions
++ dsh-markdown-xyy 2.2.1
++ dsh-night-archive-bridge 0.1.0
++ dsh-opencode-session-header 0.1.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-opencode-session-header
++ dsh-peer-message 0.1.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-peer-message
++ dsh-recent-sessions 0.1.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-recent-sessions
++ dsh-session-admin 0.1.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-session-admin
++ dsh-session-cost-hover 0.1.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-session-cost-hover
++ dsh-session-live 1.0.1 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-session-live
++ dsh-session-retro 0.1.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-session-retro
++ dsh-side-chat 0.1.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-side-chat
++ dsh-thunderbird 1.0.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-thunderbird
++ dsh-web-notify 0.3.0 <- ../../../.local/share/dsh-desktop/releases/v2026.11.66/dsh-plugins/dsh-web-notify
+
+Done in 605ms using pnpm v11.28.5

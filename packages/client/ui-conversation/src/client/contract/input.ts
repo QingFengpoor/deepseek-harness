@@ -251,6 +251,14 @@ export interface SessionInputResolver {
   requestDraftInitialization(binding: SessionBinding, options: DraftInitializationOptions): DraftInitializationResult
 }
 
+/** Options for inserting an annotated quote from a transcript selection. */
+export interface InsertQuoteOptions {
+  /** Assign the next draft ordinal and mark the quote as an annotation. */
+  readonly annotate?: boolean
+  /** `data-chat-anchor-key` of the quoted message for source reveal. */
+  readonly source?: string
+}
+
 /** Initial text for a target Session; attachments remain under their existing owner. */
 export interface DraftInitializationOptions {
   readonly prompt?: string
@@ -279,9 +287,11 @@ export interface InputActions {
    * Insert one nonblank quote.
    * @param text - selected text; the sent message carries it as a Markdown blockquote.
    * @param summary - readable display shown in the composer instead of `text`.
+   * @param options - `annotate` assigns the next ordinal and marks the quote as
+   * an annotation; `source` records the quoted message's chat anchor key.
    * @returns whether editing accepted it.
    */
-  insertQuote(text: string, summary?: QuoteSummary): boolean
+  insertQuote(text: string, summary?: QuoteSummary, options?: InsertQuoteOptions): boolean
   /** @returns a revision-guarded copy of the current editor selection. */
   captureInsertion(): TokenSpan
   /**

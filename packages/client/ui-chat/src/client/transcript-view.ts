@@ -5,8 +5,9 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { CollapseTiming, FoldedReplies } from './presentation-policy.ts'
 import {
   COLLAPSE_TIMING_FIELD, DEFAULT_COLLAPSE_TIMING, DEFAULT_FOLDED_REPLIES, FOLDED_REPLIES_FIELD,
-  DEFAULT_TRANSCRIPT_VIEW_MODE, LEGACY_TRANSCRIPT_VIEW_MODE, LEGACY_EXPANDED_TRANSCRIPT_VIEW_MODE, TRANSCRIPT_VIEW_FIELD,
-  type ChatSettings, type TranscriptViewMode,
+  DEFAULT_INHERITED_HISTORY, DEFAULT_TRANSCRIPT_VIEW_MODE, INHERITED_HISTORY_FIELD,
+  LEGACY_TRANSCRIPT_VIEW_MODE, LEGACY_EXPANDED_TRANSCRIPT_VIEW_MODE, TRANSCRIPT_VIEW_FIELD,
+  type ChatSettings, type InheritedHistoryMode, type TranscriptViewMode,
 } from '../chat-settings.ts'
 
 /** Live work-details preference consumed by Chat and its Settings row. */
@@ -18,6 +19,10 @@ export class TranscriptViewPolicy {
   readonly collapseTiming: SnapshotStore<CollapseTiming> = createSnapshotStore<CollapseTiming>(DEFAULT_COLLAPSE_TIMING)
   /** Reactive folded-reply choice, keeping every reply until Host settings arrive. */
   readonly foldedReplies: SnapshotStore<FoldedReplies> = createSnapshotStore<FoldedReplies>(DEFAULT_FOLDED_REPLIES)
+  /** Reactive inherited-turns display, folding them into one row until Host settings arrive. */
+  readonly inheritedHistory: SnapshotStore<InheritedHistoryMode> = createSnapshotStore<InheritedHistoryMode>(DEFAULT_INHERITED_HISTORY)
+  /** One-row disclosure of the inherited turns; in-memory, per client, and off at start. */
+  readonly inheritedExpanded: SnapshotStore<boolean> = createSnapshotStore<boolean>(false)
 
   /**
    * @param host - durable Chat settings scope.
@@ -65,6 +70,25 @@ export class TranscriptViewPolicy {
     void this.host.set(FOLDED_REPLIES_FIELD, replies)
   }
 
+  /**
+   * Publish one inherited-turns display choice.
+   * @param mode - fold, hide, or show inherited turns.
+   */
+  setInheritedHistory(mode: InheritedHistoryMode): void {
+    if (this.inheritedHistory.getSnapshot() === mode) return
+    this.inheritedHistory.set(mode)
+    void this.host.set(INHERITED_HISTORY_FIELD, mode)
+  }
+
+  /**
+   * Expand or fold the inherited turns for this client without changing the saved preference.
+   * @param expanded - whether the folded row currently shows the inherited turns.
+   */
+  setInheritedExpanded(expanded: boolean): void {
+    if (this.inheritedExpanded.getSnapshot() === expanded) return
+    this.inheritedExpanded.set(expanded)
+  }
+
   /** Adopt the latest accepted Host section without writing it back. */
   private adopt(): void {
     const section = this.host.getSnapshot().value
@@ -77,5 +101,7 @@ export class TranscriptViewPolicy {
     if (this.collapseTiming.getSnapshot() !== timing) this.collapseTiming.set(timing)
     const replies = section.foldedReplies ?? DEFAULT_FOLDED_REPLIES
     if (this.foldedReplies.getSnapshot() !== replies) this.foldedReplies.set(replies)
+    const inherited = section.inheritedHistory ?? DEFAULT_INHERITED_HISTORY
+    if (this.inheritedHistory.getSnapshot() !== inherited) this.inheritedHistory.set(inherited)
   }
 }

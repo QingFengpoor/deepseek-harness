@@ -66,7 +66,7 @@ declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
 
 /** One request for the existing Workspace rename or delete dialog. */
 export type WorkspaceActionRequest = {
-  readonly action: 'rename' | 'delete'
+  readonly action: 'rename' | 'delete' | 'roots'
   readonly workspaceId: WorkspaceId
   readonly displayTitle: string
   readonly storedTitle: string
@@ -327,6 +327,19 @@ export type WorkspaceBrowserInjected = {
   renameWorkspace: (workspaceId: WorkspaceId, title: string) => Promise<void>
   /** Delete only a Host Workspace registration; directory and Session logs remain. */
   deleteWorkspace: (workspaceId: WorkspaceId) => Promise<void>
+  /** Append one existing directory as another Workspace root. */
+  addPath: (workspaceId: WorkspaceId, path: string) => Promise<WorkspaceView>
+  /** Remove one root; the last root is refused by the Host. */
+  removePath: (workspaceId: WorkspaceId, path: string) => Promise<WorkspaceView>
+  /** Sessions whose committed directory is exactly this root. */
+  rootSessions: (workspaceId: WorkspaceId, path: string) => readonly SessionId[]
+  /**
+   * Move every Session under `fromPath` to `toPath` before the root is
+   * removed. Rejections are counted, not thrown: the caller reports them.
+   */
+  migrateRootSessions: (workspaceId: WorkspaceId, fromPath: string, toPath: string) => Promise<{ migrated: number; failed: number }>
+  /** Promote one owned root to primary. */
+  setPrimaryPath: (workspaceId: WorkspaceId, path: string) => Promise<WorkspaceView>
   /**
    * Reorder a Workspace in the durable registry display order.
    * Omitted anchor appends to the end.
@@ -334,8 +347,10 @@ export type WorkspaceBrowserInjected = {
   insertWorkspaceBefore: (workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId) => Promise<void>
   /** Remove a Session from the registry-global archived set (the search results' restore button). */
   unarchiveSession: (sessionId: SessionId) => Promise<void>
-  /** Adopt a picked host directory as a real Workspace before targeting a Session. */
-  createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
+  /** Adopt picked host directories as a real Workspace before targeting a Session. */
+  createWorkspace: (input: { path?: string; paths?: readonly string[]; title?: string }) => Promise<WorkspaceView>
+  /** Open the host directory chooser once (used by root management). */
+  pickDirectory: () => Promise<string | null>
 }
 
 /** The browser's declared viewing store handle, shared with the row actions that write view state. */
@@ -378,6 +393,8 @@ export type RowToast =
    * a report can be searched by it — and any other failure's own message.
    */
   | { kind: 'createFailed'; message: string }
+  /** A working-directory move was refused; `message` is the Host failure text. */
+  | { kind: 'directoryMoveFailed'; message: string }
 
 /** The notice on display; `seq` keys remounts so a repeated notice restarts its hold. */
 export type RowToastState = RowToast & { seq: number }
@@ -558,7 +575,7 @@ export type WorkspaceBrowserProps =
  */
 export type WorkspacePickerInjected = DirectoryPickingInjected & {
   /** Adopt a picked host directory as a real Workspace before targeting a Session. */
-  createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
+  createWorkspace: (input: { path?: string; paths?: readonly string[]; title?: string }) => Promise<WorkspaceView>
 }
 
 /**

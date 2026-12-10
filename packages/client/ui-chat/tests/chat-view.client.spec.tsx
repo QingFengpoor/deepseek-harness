@@ -2776,7 +2776,7 @@ describe('ChatView', () => {
   it('renders every terminal failure inline with neutral quota copy and no transient notice', () => {
     const h = makeHarness({ nodes: [
       user(1, 'try'), turnError(2, 'AUTH'), turnError(3), turnError(4, 'QUOTA'), turnError(5, 'ACCOUNT_QUOTA'),
-      turnError(6, 'INTERRUPTED'),
+      turnError(6, 'INTERRUPTED'), turnError(7, 'WORKING_DIRECTORY_UNAVAILABLE'),
     ] })
     const view = render(<h.ChatView {...h.props} />)
     const statuses = view.getAllByRole('status')
@@ -2786,6 +2786,7 @@ describe('ChatView', () => {
       '本轮运行失败当前请求的额度已用尽QUOTA',
       '本轮运行失败当前请求的额度已用尽ACCOUNT_QUOTA',
       '任务已停止DSH 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。',
+      '本轮运行失败plugin exploded会话的工作目录不存在，可在会话右键菜单里用“更改工作目录…”重新指定。WORKING_DIRECTORY_UNAVAILABLE',
     ])
     // The transient notice is the frame-wide host's job; the failure row keeps
     // neither a recharge affordance nor a toast of its own.
@@ -3837,7 +3838,8 @@ describe('ChatView', () => {
       key: 'fixture:inherited-history', id: 'inherited-history', target: 'chat', kind: 'inherited-history',
       anchorSeq: 2, visibility: 'visible', location: { kind: 'session' }, data: {},
     }
-    const chat = new ChatSnapshotBuilder().replace({ nodes: [...base.nodes.values(), divider], timeline: base.timeline })
+    const chat = new ChatSnapshotBuilder(() => ({ mode: 'show', expanded: false }))
+      .replace({ nodes: [...base.nodes.values(), divider], timeline: base.timeline })
     const h = makeHarness({}, {}, chat)
     const view = render(<h.ChatView {...h.props} />)
     const separator = view.getByRole('separator', { name: '以上为继承的历史消息' })
@@ -3872,6 +3874,20 @@ describe('ChatView', () => {
     view.getByRole('button', { name: '加载更早' })
     await waitFor(() => { rail.getByRole('button', { name: '加载并跳转到第 1 轮' }) })
     expect(h.loadOlder).not.toHaveBeenCalled()
+  })
+
+  it('folds the inherited turns behind one expandable row by default', () => {
+    const base = chatSnapshotFixture({ nodes: [user(1, 'inherited question'), user(3, 'own question')] })
+    const divider: ChatNode<'inherited-history'> = {
+      key: 'fixture:inherited-history', id: 'inherited-history', target: 'chat', kind: 'inherited-history',
+      anchorSeq: 2, visibility: 'visible', location: { kind: 'session' }, data: {},
+    }
+    const chat = new ChatSnapshotBuilder().replace({ nodes: [...base.nodes.values(), divider], timeline: base.timeline })
+    const h = makeHarness({}, {}, chat)
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByText('inherited question')).toBeNull()
+    expect(view.getByText('own question')).not.toBeNull()
+    expect(view.getByRole('separator', { name: '以上为继承的历史消息' })).not.toBeNull()
   })
 
   it('disables fork when the indexed Turn has a later steering Node', () => {

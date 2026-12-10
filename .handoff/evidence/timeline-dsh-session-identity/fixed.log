@@ -1,0 +1,20 @@
+mode=fixed node=v24.22.3
+install=/home/qizhuo/.local/opt/dsh-multiroot/2026-12-03
+profile=/tmp/dsh-timeline-verify/fixed/home/profiles/web
+skipped bundles: (none)
+timeline entry: /tmp/dsh-timeline-verify/fixed/home/profiles/web/node_modules/@deepseek-ai/dsh-timeline/lib/index.js
+plugin dsh-session routes to: /home/qizhuo/.local/opt/dsh-multiroot/2026-12-03/packages/context/agent-instructions/node_modules/@deepseek-ai/dsh-session
+PASS routing: plugin dsh-session -> installation copy — /home/qizhuo/.local/opt/dsh-multiroot/2026-12-03/packages/context/agent-instructions/node_modules/@deepseek-ai/dsh-session
+plugin dsh-session entry: /home/qizhuo/.local/opt/dsh-multiroot/2026-12-03/packages/core/session/lib/index.js
+PASS identity: Session constructor unified with host
+session: timeline-verify-1796306403091
+append probe: append ok
+PASS probe: ctx.timeline.append tree record — append succeeded
+trees after flow: [{"id":"tree-0123456789abcdef","title":"探针树","tasks":[]},{"id":"tree-01aecec49c30d55a","title":"隔离验证树","tasks":[{"id":"check-save","status":"done"},{"id":"check-reload","status":"pending"}]}]
+PASS flow: timeline_tree created the tree
+PASS flow: timeline_tasks update applied
+trees after reload: [{"id":"tree-0123456789abcdef","title":"探针树","tasks":[]},{"id":"tree-01aecec49c30d55a","title":"隔离验证树","tasks":[{"id":"check-save","status":"done"},{"id":"check-reload","status":"pending"}]}]
+PASS reload: probe tree persisted
+PASS reload: tool tree and update persisted
+
+7/7 checks passed

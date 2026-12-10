@@ -7,9 +7,26 @@ interface Provider {
   readonly id: string
   readonly order: number
   readonly kind: keyof ContextMenuTargetMap
+  /** Shadowing rank inside one target and id; only the lowest rank resolves. */
+  readonly priority: number
   readonly lifetime: AbortController
   observe(target: ContextMenuTarget): readonly ObservableSnapshot<unknown>[]
   resolve(target: ContextMenuTarget, signal: AbortSignal): readonly MenuAction[] | Promise<readonly MenuAction[]>
+}
+
+/**
+ * The winning provider of one target/id chain: the lowest shadowing rank.
+ * A loop rather than `Math.min(...keys)` keeps a long chain off the call stack
+ * and lets an invalid rank be rejected at registration instead of winning here.
+ * @param chain - providers registered for one target and id.
+ * @returns the provider that renders, or undefined for an empty chain.
+ */
+function lowestPriority(chain: Map<number, Provider>): Provider | undefined {
+  let winner: Provider | undefined
+  for (const provider of chain.values()) {
+    if (winner === undefined || provider.priority < winner.priority) winner = provider
+  }
+  return winner
 }
 
 /**
@@ -23,12 +40,18 @@ function isPending(result: readonly MenuAction[] | Promise<readonly MenuAction[]
   return 'then' in result && typeof result.then === 'function'
 }
 
-/** React-free registry; each occurrence captures the providers registered at opening. */
+/**
+ * React-free registry; each occurrence captures the providers registered at
+ * opening. Contributions are keyed by target and id, and one id may carry a
+ * chain of priorities: the lowest rank resolves, so a later contributor can
+ * shadow a shipped action and hand it back by unloading.
+ */
 export class MenuRegistry {
   private readonly kindsSource = createSnapshotStore<readonly (keyof ContextMenuTargetMap)[]>([])
   /** Registered target kinds, independent of asynchronous action availability. */
   readonly registeredKinds: ObservableSnapshot<readonly (keyof ContextMenuTargetMap)[]> = this.kindsSource
-  private readonly providers = new Map<string, Provider>()
+  /** Target/id key → its priority chain, lowest rank first by `Math.min`. */
+  private readonly providers = new Map<string, Map<number, Provider>>()
   private readonly occurrences = new Set<() => void>()
   private disposed = false
   constructor(
@@ -44,17 +67,29 @@ export class MenuRegistry {
   register<K extends keyof ContextMenuTargetMap>(input: MenuContribution<K>): () => void {
     if (this.disposed) throw new Error('Menu registry is disposed')
     const key = `${encodeURIComponent(input.target)}/${encodeURIComponent(input.id)}`
-    if (this.providers.has(key)) throw new Error(`Duplicate menu contribution: ${key}`)
+    const priority = input.priority ?? 0
+    if (!Number.isFinite(priority)) {
+      throw new TypeError(`Menu contribution priority must be a finite number: ${key}`)
+    }
+    const chain = this.providers.get(key)
+    if (chain?.has(priority) === true) {
+      throw new Error(`Duplicate menu contribution: ${key} at priority ${priority}`)
+    }
     const provider: Provider = {
-      id: input.id, kind: input.target, order: input.order, lifetime: new AbortController(),
+      id: input.id, kind: input.target, order: input.order, priority, lifetime: new AbortController(),
       observe: target => input.observe?.(target.value as ContextMenuTargetMap[K]) ?? [],
       resolve: (target, signal) => input.resolve(target.value as ContextMenuTargetMap[K], signal),
     }
-    this.providers.set(key, provider)
+    if (chain === undefined) this.providers.set(key, new Map([[priority, provider]]))
+    else chain.set(priority, provider)
     this.publishKinds()
     return () => {
       if (provider.lifetime.signal.aborted) return
-      this.providers.delete(key)
+      const current = this.providers.get(key)
+      if (current?.get(priority) === provider) {
+        current.delete(priority)
+        if (current.size === 0) this.providers.delete(key)
+      }
       this.publishKinds()
       provider.lifetime.abort()
     }
@@ -71,7 +106,12 @@ export class MenuRegistry {
     const source = createSnapshotStore<readonly MenuActionView[]>([])
     const resolved = new Map<Provider, readonly MenuActionView[]>()
     const callbacks = new Map<string, { provider: Provider; action: MenuAction }>()
-    const providers = [...this.providers.values()].filter(p => p.kind === target.kind)
+    // One provider per target/id: the lowest priority shadows the rest. A
+    // shadowing contributor that unloads is simply absent from the next
+    // opening, which hands the id back to the shipped contribution.
+    const providers = [...this.providers.values()]
+      .map(chain => lowestPriority(chain))
+      .filter((provider): provider is Provider => provider !== undefined && provider.kind === target.kind)
       .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
     const refresh = (): void => {
       source.set(providers.flatMap(provider =>
@@ -175,13 +215,16 @@ export class MenuRegistry {
     if (this.disposed) return
     this.disposed = true
     for (const dispose of this.occurrences) dispose()
-    for (const provider of this.providers.values()) provider.lifetime.abort()
+    for (const chain of this.providers.values()) {
+      for (const provider of chain.values()) provider.lifetime.abort()
+    }
     this.providers.clear()
     this.publishKinds()
   }
 
   private publishKinds(): void {
-    const kinds = [...new Set([...this.providers.values()].map(provider => provider.kind))].sort()
+    const kinds = [...new Set([...this.providers.values()]
+      .flatMap(chain => [...chain.values()].map(provider => provider.kind)))].sort()
     const previous = this.kindsSource.getSnapshot()
     if (kinds.length === previous.length && kinds.every((kind, index) => kind === previous[index])) return
     this.kindsSource.set(kinds)

@@ -83,6 +83,28 @@ function requestProposal(header: EpochHeader): LlmCallConfig {
 }
 
 /**
+ * Failure codes a non-LLM error may surface verbatim. The working
+ * directory service refuses a turn before the model call when the Session's
+ * directory disappeared; the client needs that fact to offer a repair instead
+ * of an opaque `UNKNOWN`.
+ */
+const SURFACED_FAILURE_CODES: ReadonlySet<string> = new Set([
+  'WORKING_DIRECTORY_UNAVAILABLE',
+  'WORKING_DIRECTORY_NOT_FOUND',
+  'WORKING_DIRECTORY_INVALID',
+])
+
+/**
+ * Keep a working-directory refusal’s documented code. Other failures use `UNKNOWN`.
+ * @param error - rejection that ended the turn.
+ * @returns the code stored on the `turn/end` failure.
+ */
+function turnFailureCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null | undefined)?.code
+  return typeof code === 'string' && SURFACED_FAILURE_CODES.has(code) ? code : 'UNKNOWN'
+}
+
+/**
  * Read the cause `cancel()` passed when aborting a loop-owned signal, copying
  * only the fields `turn/end` records. The live reason stays the caller's
  * object, and Node's fetch assigns a `stack` onto it that `Session.append`
@@ -392,7 +414,7 @@ export class ReactLoopAgent implements Agent {
           kind: 'error',
           error: error instanceof LlmError
             ? error.failure
-            : { message: errorChain(error), code: 'UNKNOWN' },
+            : { message: errorChain(error), code: turnFailureCode(error) },
         }
         : { kind: 'aborted', reason: cause }
       // Before `turn/end` settles the claim, the inbox returns it unless the queue was cleared.

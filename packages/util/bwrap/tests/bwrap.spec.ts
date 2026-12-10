@@ -44,8 +44,16 @@ describe('bwrapProfileArgs', () => {
     expect(bwrapProfileArgs({ ...RO, additionalWritableRoots: ['/absent-extra'] })).toEqual(BASE)
   })
 
+  it('workspace-write uses --bind-try so a root deleted after registration cannot abort every command', () => {
+    const args = bwrapProfileArgs(WW)
+    // `--bind` fails the whole bwrap setup when the path is gone; `--bind-try`
+    // only skips that mount, which narrows the grant instead of breaking it.
+    expect(args).toContain('--bind-try')
+    expect(args).not.toContain('--bind')
+  })
+
   it('workspace-write adds an ephemeral /tmp and rebinds a missing workspace root as spelled', () => {
-    expect(bwrapProfileArgs(WW)).toEqual([...BASE, '--tmpfs', '/tmp', '--bind', '/ws', '/ws'])
+    expect(bwrapProfileArgs(WW)).toEqual([...BASE, '--tmpfs', '/tmp', '--bind-try', '/ws', '/ws'])
   })
 
   it('workspace-write binds the canonical workspace and each explicit extra root after the /tmp mount', () => {
@@ -53,14 +61,14 @@ describe('bwrapProfileArgs', () => {
     const extra = realpathSync.native(tempDir('dsh-bwrap-extra-'))
     const realWs = realpathSync.native(ws)
     expect(bwrapProfileArgs({ mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [extra] })).toEqual([
-      ...BASE, '--tmpfs', '/tmp', '--bind', realWs, realWs, '--bind', extra, extra,
+      ...BASE, '--tmpfs', '/tmp', '--bind-try', realWs, realWs, '--bind-try', extra, extra,
     ])
   })
 
   it('workspace-write binds a workspace under the temp directory once, even when it is also an extra root', () => {
     const ws = realpathSync.native(tempDir('dsh-bwrap-temp-ws-'))
     expect(bwrapProfileArgs({ mode: 'workspace-write', workspaceRoot: ws, additionalWritableRoots: [ws] })).toEqual([
-      ...BASE, '--tmpfs', '/tmp', '--bind', ws, ws,
+      ...BASE, '--tmpfs', '/tmp', '--bind-try', ws, ws,
     ])
   })
 

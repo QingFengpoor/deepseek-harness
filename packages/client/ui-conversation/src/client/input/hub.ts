@@ -181,6 +181,13 @@ export class InputHub implements SessionInputResolver {
       events: binding.eventSource,
       defaultSink: (text, attachmentIds, mode, signal, accept) => this.sink(session, text, attachmentIds, mode, signal, accept),
       quoteRemoveLabel: () => this.t('quote.remove'),
+      quoteAnnotateLabels: () => ({
+        annotate: this.t('quote.annotate'),
+        commentPlaceholder: this.t('quote.commentPlaceholder'),
+        save: this.t('quote.commentSave'),
+        cancel: this.t('quote.commentCancel'),
+        locate: this.t('quote.locate'),
+      }),
       session: () => session.getSnapshot(),
       composerBlock: () => this.conversation().blocks.storeFor(session.sessionId).getSnapshot(),
       steerQueue: () => { void this.steerQueue(session, shell) },

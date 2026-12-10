@@ -1,6 +1,6 @@
 /** Semantic draft snapshots shared by storage, programmatic input, and editor restoration. */
 import { z } from 'zod'
-import { formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { formatAnnotatedQuoteText, formatQuoteText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DraftInput, DraftQuote, DraftReference, DraftSnapshot, Occurrence } from './contract/draft-editor.ts'
 
@@ -24,12 +24,30 @@ const quoteSummarySchema: z.ZodType<QuoteSummary> = z.object({
   label: z.string(), title: z.string(), detail: z.string().optional(), body: z.string(),
 })
 
+// Lists every annotation field: parsing strips unknown keys, so a field missing here is dropped on restore.
+const quoteAnnotationSchema = z.object({
+  seq: z.number().int().positive(),
+  comment: z.string().optional(),
+  source: z.string().optional(),
+})
+
 const quoteSchema = z.object({
   offset: z.number().int().nonnegative(),
   length: z.number().int().positive(),
   text: z.string().refine(text => text.trim() !== ''),
   summary: quoteSummarySchema.optional(),
+  annotation: quoteAnnotationSchema.optional(),
 })
+
+/** Clipboard text one quote occupies: the plain blockquote, plus its marker when annotated. */
+function quoteSpanText(quote: {
+  readonly text: string
+  readonly annotation?: { readonly seq: number; readonly comment?: string | undefined } | undefined
+}): string {
+  if (quote.annotation === undefined) return formatQuoteText(quote.text)
+  const { seq, comment } = quote.annotation
+  return formatAnnotatedQuoteText(quote.text, comment === undefined ? { seq } : { seq, comment })
+}
 
 const snapshotSchema = z.object({
   text: z.string(),
@@ -46,8 +64,8 @@ const snapshotSchema = z.object({
     if (end > draft.text.length || draft.text.slice(reference.offset, end) !== reference.clipboardText) return false
   }
   for (const quote of draft.quotes ?? []) {
-    if (quote.length !== formatQuoteText(quote.text).length
-      || draft.text.slice(quote.offset, quote.offset + quote.length) !== formatQuoteText(quote.text)) return false
+    const span = quoteSpanText(quote)
+    if (quote.length !== span.length || draft.text.slice(quote.offset, quote.offset + quote.length) !== span) return false
   }
   end = spelling?.length ?? 0
   for (const span of [...draft.references, ...draft.quotes ?? []].sort((a, b) => a.offset - b.offset)) {
@@ -84,7 +102,18 @@ export function parseStoredDraft(value: unknown): DraftSnapshot | undefined {
   if (!parsed.success) return undefined
   return {
     text: parsed.data.text,
-    ...parsed.data.quotes === undefined ? {} : { quotes: parsed.data.quotes },
+    ...parsed.data.quotes === undefined ? {} : {
+      quotes: parsed.data.quotes.map(({ annotation, ...quote }) => ({
+        ...quote,
+        ...(annotation === undefined ? {} : {
+          annotation: {
+            seq: annotation.seq,
+            ...(annotation.comment === undefined ? {} : { comment: annotation.comment }),
+            ...(annotation.source === undefined ? {} : { source: annotation.source }),
+          },
+        }),
+      })),
+    },
     references: parsed.data.references.map(({ appearance, invalid, ...reference }) => ({
       ...reference,
       ...(appearance === undefined ? {} : { appearance }),
