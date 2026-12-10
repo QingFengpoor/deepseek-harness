@@ -7,25 +7,30 @@
 
 import { existsSync } from 'node:fs'
 import { grantArgs as landlockGrantArgs } from '@deepseek-ai/node-addon-system/landlock-run'
-import { workspaceWritableRoots, writableRoots } from '@deepseek-ai/dsh-sandbox'
+import { canonicalPath, workspaceWritableRoots, writableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 
 /**
  * Build the Landlock launcher grants for one file-effect policy.
  *
- * Landlock rules reference real inodes, so a root deleted from disk after it
- * was registered would make the launcher's ruleset construction fail and take
- * every confined command with it. Skip missing roots (the bwrap dialect's
- * `--bind-try` equivalent): a missing root grants nothing either way.
+ * Landlock rules reference real inodes, so a sibling workspace root deleted
+ * from disk after registration is skipped (`--bind-try` parity), while the
+ * primary workspace root and explicit extra grants stay unfiltered so a
+ * vanished primary workdir fails fast at ruleset construction.
  * @param policy - file-effect policy to express as Landlock allow-list grants.
  * @returns launcher grant arguments before the trailing separator and command argv.
  */
 export function landlockProfileArgs(policy: SandboxPolicy): string[] {
   const readWrite = ['/dev/null']
   if (policy.mode === 'workspace-write') {
-    // Landlock rules reference real inodes: a root deleted after registration
-    // must be skipped, not turn every confined command into a ruleset failure.
-    readWrite.push('/tmp', ...workspaceWritableRoots(policy).filter(existsSync))
+    const primary = canonicalPath(policy.workspaceRoot)
+    const extras = new Set((policy.additionalWritableRoots ?? []).map(canonicalPath))
+    // Keep the primary workspace root and explicit extra grants unfiltered so
+    // a deleted primary workdir fails fast; only sibling workspace roots skip missing paths.
+    readWrite.push(
+      '/tmp',
+      ...workspaceWritableRoots(policy).filter(root => root === primary || extras.has(root) || existsSync(root)),
+    )
   }
   return landlockGrantArgs({ readOnly: ['/'], readWrite })
 }

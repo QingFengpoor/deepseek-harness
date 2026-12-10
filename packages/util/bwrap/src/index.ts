@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-util-bwrap
  */
 
-import { workspaceWritableRoots } from '@deepseek-ai/dsh-sandbox'
+import { canonicalPath, workspaceWritableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { RunnerFailureRule, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 
 /** The Bubblewrap executable, resolved through `PATH`. */
@@ -38,10 +38,16 @@ export function bwrapProfileArgs(policy: SandboxPolicy): string[] {
   const args = ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent']
   if (policy.mode === 'workspace-write') {
     args.push('--tmpfs', '/tmp')
-    // --bind-try, not --bind: a root deleted from disk after it was registered
-    // must narrow the grant, not abort every confined command with a bwrap
-    // setup failure. Missing roots grant nothing either way.
-    for (const root of workspaceWritableRoots(policy)) args.push('--bind-try', root, root)
+    const primary = canonicalPath(policy.workspaceRoot)
+    const extras = new Set((policy.additionalWritableRoots ?? []).map(canonicalPath))
+    // Keep the primary workspace root and explicit extra grants on `--bind` so
+    // a vanished primary workdir fails fast instead of silently degrading to
+    // read-only. Only registered sibling workspace roots use `--bind-try`:
+    // deleting a secondary root narrows the grant without aborting commands.
+    for (const root of workspaceWritableRoots(policy)) {
+      const flag = root === primary || extras.has(root) ? '--bind' : '--bind-try'
+      args.push(flag, root, root)
+    }
   }
   return args
 }

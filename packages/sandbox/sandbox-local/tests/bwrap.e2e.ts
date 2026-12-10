@@ -150,4 +150,29 @@ describe.skipIf(!bwrapUsable)('sandbox-local: real bwrap confinement', () => {
     expect(result.stdout).toBe('tmp-ok')
     expect(existsSync(target)).toBe(false)
   })
+
+  it('fails fast at bwrap setup when the primary workspace root is missing', async () => {
+    const missingPrimary = join(homedir(), `dsh-bwrap-missing-primary-${process.pid}`)
+    const sandbox = await provider()
+    const { result } = await runConfined(sandbox, 'printf should-not-run', {
+      mode: 'workspace-write',
+      workspaceRoot: missingPrimary,
+    })
+    expect(result.status).not.toBe(0)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('bwrap: ')
+  })
+
+  it('skips a missing sibling workspace root via --bind-try while keeping the primary workspace writable', async () => {
+    const workdir = await tempDir(homedir())
+    const missingSibling = join(homedir(), `dsh-bwrap-missing-sibling-${process.pid}`)
+    const sandbox = await provider()
+    const { result } = await runConfined(sandbox, `printf ok > ${workdir}/primary.txt`, {
+      mode: 'workspace-write',
+      workspaceRoot: workdir,
+      workspaceRoots: [workdir, missingSibling],
+    })
+    expect(result.status).toBe(0)
+    expect(readFileSync(join(workdir, 'primary.txt'), 'utf8')).toBe('ok')
+  })
 })
