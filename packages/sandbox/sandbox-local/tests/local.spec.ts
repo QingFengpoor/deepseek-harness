@@ -98,17 +98,19 @@ describe('profile dialects', () => {
     const multi: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: WS, workspaceRoots: [WS, sibling] }
     expect(bwrapProfileArgs(multi)).toEqual([
       '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent',
-      '--tmpfs', '/tmp', '--bind-try', WS, WS, '--bind-try', sibling, sibling,
+      '--tmpfs', '/tmp', '--bind', WS, WS, '--bind-try', sibling, sibling,
     ])
     expect(landlockProfileArgs(multi)).toEqual(['--ro', '/', '--rw', '/dev/null', '--rw', '/tmp', '--rw', WS, '--rw', sibling])
   })
 
-  it('landlock workspace-write: skips a root deleted from disk instead of failing the launcher', () => {
-    // Landlock rules name real inodes; a vanished root must narrow the grant,
-    // not abort every confined command (the bwrap --bind-try equivalent).
+  it('landlock workspace-write: skips a missing sibling root while keeping a missing primary root unfiltered', () => {
+    // Landlock rules name real inodes: a vanished sibling root narrows the grant
+    // (`--bind-try` parity), whereas a missing primary root stays unfiltered so the launcher fails fast.
     const missing = join(tmpdir(), 'dsh-root-that-does-not-exist-xyz')
     const multi: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: WS, workspaceRoots: [WS, missing] }
     expect(landlockProfileArgs(multi)).toEqual(['--ro', '/', '--rw', '/dev/null', '--rw', '/tmp', '--rw', WS])
+    expect(landlockProfileArgs({ mode: 'workspace-write', workspaceRoot: missing }))
+      .toEqual(['--ro', '/', '--rw', '/dev/null', '--rw', '/tmp', '--rw', missing])
   })
 
   it('landlock workspace-write adds each explicit extra root to the writable list', () => {
