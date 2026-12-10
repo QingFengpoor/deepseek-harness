@@ -385,12 +385,13 @@ describe('WorkspaceBrowser', () => {
     }
   })
 
-  it('prunes deleted Workspace view state only after the Workspace baseline is ready', async () => {
+  it('prunes deleted Workspace view state and pins only after the Workspace baseline is ready', async () => {
     const pending = {
       ...workspaceState([]),
+      phase: 'pending' as const,
       state: 'loading' as const,
     }
-    const b = mount({ useWorkspaces: hook({ ...pending, phase: 'pending' }) })
+    const b = mount({ useWorkspaces: hook(pending) })
     act(() => {
       b.store.actions.setGroupExpanded('deleted', true)
       b.store.actions.setSessionOrder('deleted', ['session'], {})
@@ -406,11 +407,42 @@ describe('WorkspaceBrowser', () => {
     await waitFor(() => {
       expect(b.store.getSnapshot().groupExpansion).toEqual({})
       expect(b.store.getSnapshot().sessionOrderByAccount).toEqual({})
-      // A pin for a Workspace missing from the baseline stays stored: an
-      // incremental list cannot tell "deleted" from "not streamed yet", and the
-      // ordering ignores ids it cannot resolve.
-      expect(b.store.getSnapshot().pinnedWorkspaceIds).toEqual([wid('kept'), wid('deleted')])
+      // The authoritative ready baseline is complete, so the deleted ID is now pruned.
+      expect(b.store.getSnapshot().pinnedWorkspaceIds).toEqual([wid('kept')])
     })
+  })
+
+  it('keeps a saved pin through loading and renders it when its Workspace arrives in the baseline', async () => {
+    localStorage.clear()
+    const lateId = wid('late')
+    localStorage.setItem('dsh.workspace.view.v5', JSON.stringify({
+      groupBy: 'workspace', orderBy: 'updated', groupExpansion: { [lateId]: true },
+      sessionOrderByAccount: {}, groupsByActive: false, pinnedWorkspaceIds: [lateId],
+    }))
+    const pending = { ...workspaceState([]), phase: 'pending' as const, state: 'loading' as const }
+    const b = mount({ useWorkspaces: hook(pending) })
+    expect(screen.queryByText('late')).toBeNull()
+
+    rerender(b, {
+      useWorkspaces: hook(workspaceState([workspace('ordinary', []), workspace('late', [])])),
+    })
+    await waitFor(() => {
+      const headers = screen.getAllByRole('treeitem').filter(row => row.hasAttribute('aria-expanded'))
+      expect(headers.map(row => /^\s*(\S+)/u.exec(row.textContent ?? '')?.[1])).toEqual(['late', 'ordinary'])
+      expect(screen.getByRole('button', { name: '取消置顶工作区“late”' }).getAttribute('aria-pressed')).toBe('true')
+    })
+  })
+
+  it('normalizes a malformed persisted pin field before rendering or toggling', async () => {
+    localStorage.clear()
+    localStorage.setItem('dsh.workspace.view.v5', JSON.stringify({
+      groupBy: 'workspace', orderBy: 'updated', groupExpansion: {}, sessionOrderByAccount: {},
+      groupsByActive: false, pinnedWorkspaceIds: { invalid: true },
+    }))
+    const b = mount({ useWorkspaces: hook(workspaceState([workspace('alpha', [])])) })
+    await waitFor(() => { expect(b.store.getSnapshot().pinnedWorkspaceIds).toEqual([]) })
+    fireEvent.click(screen.getByRole('button', { name: '置顶工作区“alpha”' }))
+    expect(screen.getByRole('button', { name: '取消置顶工作区“alpha”' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it.each(['workspace', 'flat', 'ungrouped'] as const)('retains the new Session position through a %s Workspace reconnect', (mode) => {
@@ -644,37 +676,40 @@ describe('WorkspaceBrowser', () => {
       groupBy: 'workspace', orderBy: 'updated', groupExpansion: { alpha: true }, sessionOrderByAccount: {}, groupsByActive: true,
     }))
     const workspaces = hook(workspaceState([
-      workspace('alpha', ['a-new']), workspace('beta', ['b-new']), workspace('gamma', ['c-new']),
+      workspace('alpha', ['a-new']), workspace('beta', ['b-new']), workspace('gamma', ['c-new']), workspace('delta', ['d-new']),
     ]))
-    const time = (alpha: number, beta: number, gamma: number) =>
-      hook(sessionState([summary('a-new', alpha), summary('b-new', beta), summary('c-new', gamma)]))
-    const b = mount({ useWorkspaces: workspaces, useSessions: time(10, 30, 20) })
+    const time = (alpha: number, beta: number, gamma: number, delta: number) => hook(sessionState([
+      summary('a-new', alpha), summary('b-new', beta), summary('c-new', gamma), summary('d-new', delta),
+    ]))
+    const b = mount({ useWorkspaces: workspaces, useSessions: time(10, 30, 20, 40) })
     const order = () => screen.getAllByRole('treeitem')
       .filter(row => row.hasAttribute('aria-expanded'))
       .map(row => /^\s*(\S+)/u.exec(row.textContent ?? '')?.[1])
     const pin = (name: string) => screen.getByRole('button', { name: new RegExp(`^(置顶|取消置顶)工作区“${name}”$`, 'u') })
 
-    expect(order()).toEqual(['beta', 'gamma', 'alpha'])
+    expect(order()).toEqual(['delta', 'beta', 'gamma', 'alpha'])
     fireEvent.click(pin('alpha'))
     fireEvent.click(pin('gamma'))
-    expect(order()).toEqual(['gamma', 'alpha', 'beta'])
+    expect(order()).toEqual(['gamma', 'alpha', 'delta', 'beta'])
     expect(screen.getByText('alpha').closest('[role="treeitem"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(b.props.insertWorkspaceBefore).not.toHaveBeenCalled()
     b.view.unmount()
 
-    const restored = mount({ useWorkspaces: workspaces, useSessions: time(10, 100, 20) })
-    expect(order()).toEqual(['gamma', 'alpha', 'beta'])
+    // Flipping which ordinary Workspace is newest proves the unpinned row lands
+    // by the current activity order rather than keeping its frozen position.
+    const restored = mount({ useWorkspaces: workspaces, useSessions: time(10, 30, 100, 40) })
+    expect(order()).toEqual(['gamma', 'alpha', 'delta', 'beta'])
     expect(screen.getByRole('button', { name: '取消置顶工作区“gamma”' }).getAttribute('aria-pressed')).toBe('true')
     act(() => { restored.store.actions.setGroupsByActive(false) })
-    expect(order()).toEqual(['gamma', 'alpha', 'beta'])
+    expect(order()).toEqual(['gamma', 'alpha', 'beta', 'delta'])
     act(() => { restored.store.actions.setGroupBy('flat') })
-    expect(screen.queryByRole('button', { name: /^置顶工作区/u })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^(置顶|取消置顶)工作区/u })).toBeNull()
     act(() => {
       restored.store.actions.setGroupBy('workspace')
       restored.store.actions.setGroupsByActive(true)
     })
     fireEvent.click(pin('gamma'))
-    expect(order()).toEqual(['alpha', 'beta', 'gamma'])
+    expect(order()).toEqual(['alpha', 'gamma', 'delta', 'beta'])
     expect(screen.getByRole('button', { name: '置顶工作区“gamma”' }).getAttribute('aria-pressed')).toBe('false')
   })
 
@@ -3083,14 +3118,33 @@ describe('Workspace tree grouping', () => {
     fireEvent.click(screen.getByRole('button', { name: '置顶工作区“Projects”' }))
     expect(screen.getByText('Projects').closest('[role="treeitem"]')?.getAttribute('draggable')).toBe('false')
 
-    const source = screen.getByText('tail').closest('[role="treeitem"]')!
-    fireEvent.dragStart(source, { dataTransfer: dragData() })
+    const childSource = screen.getByText('Child').closest('[role="treeitem"]')!
+    fireEvent.dragStart(childSource, { dataTransfer: dragData() })
     fireDrag(section('Sibling'), 'drop', 10)
-    dragEnd(source)
+    dragEnd(childSource)
     expect(b.props.insertWorkspaceBefore).not.toHaveBeenCalled()
 
+    const source = screen.getByText('tail').closest('[role="treeitem"]')!
     fireEvent.dragStart(source, { dataTransfer: dragData() })
     fireDrag(section('outside'), 'drop', -1)
+    dragEnd(source)
+    expect(b.props.insertWorkspaceBefore).toHaveBeenCalledExactlyOnceWith(tail.workspaceId, outside.workspaceId)
+  })
+
+  it('bubbles a drag over a pinned nested Workspace to a compatible ancestor', () => {
+    const sibling = { ...workspace('sibling', [], 'Sibling'), path: `${team.path}/sibling` }
+    const outside = { ...workspace('outside', []), path: '/outside' }
+    const tail = { ...workspace('tail', []), path: '/tail' }
+    const b = mount({ useWorkspaces: hook(workspaceState([root, team, child, sibling, outside, tail])) })
+    fireEvent.click(screen.getByRole('button', { name: '置顶工作区“Sibling”' }))
+    section('Projects').getBoundingClientRect = () => ({
+      top: 0, bottom: 200, left: 0, right: 200, width: 200, height: 200,
+      x: 0, y: 0, toJSON: () => ({}),
+    })
+    const source = screen.getByText('tail').closest('[role="treeitem"]')!
+    fireEvent.dragStart(source, { dataTransfer: dragData() })
+    fireDrag(section('Sibling'), 'dragOver', 190)
+    fireDrag(section('Sibling'), 'drop', 190)
     dragEnd(source)
     expect(b.props.insertWorkspaceBefore).toHaveBeenCalledExactlyOnceWith(tail.workspaceId, outside.workspaceId)
   })

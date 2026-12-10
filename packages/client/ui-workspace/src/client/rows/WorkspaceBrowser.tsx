@@ -51,6 +51,8 @@ const EXPAND_SLIDE_MS = 300
 const SEARCH_DEBOUNCE_MS = 250
 /** `session.search` wire bound, measured in JavaScript UTF-16 code units. */
 const SEARCH_QUERY_MAX_CODE_UNITS = 500
+/** Stable fallback for a malformed legacy value in local view persistence. */
+const EMPTY_PINNED_WORKSPACE_IDS: readonly WorkspaceId[] = []
 /** Non-blank Session rows visible per Workspace while no Session raises its watermark. */
 const SESSION_WATERMARK_BASE = 5
 /** Highest watermark that attention-bearing Sessions raise automatically; Show more and search reveals may exceed it. */
@@ -551,7 +553,11 @@ function SessionTree({
           ? undefined
           : (e) => {
             e.preventDefault()
-            if (!pinned && hoverWorkspace === undefined && parents.get(group.key) !== undefined) return
+            const sourceParent = parents.get(workspaceDrag.workspaceId)
+            const targetParent = parents.get(group.key)
+            if (targetParent !== undefined && (pinned
+              ? sourceParent !== targetParent
+              : hoverWorkspace === undefined)) return
             e.stopPropagation()
             if (hoverWorkspace === undefined) {
               e.dataTransfer.dropEffect = 'none'
@@ -565,7 +571,11 @@ function SessionTree({
           ? undefined
           : (e) => {
             e.preventDefault()
-            if (!pinned && dropWorkspace === undefined && parents.get(group.key) !== undefined) return
+            const sourceParent = parents.get(workspaceDrag.workspaceId)
+            const targetParent = parents.get(group.key)
+            if (targetParent !== undefined && (pinned
+              ? sourceParent !== targetParent
+              : dropWorkspace === undefined)) return
             e.stopPropagation()
             if (dropWorkspace === undefined) {
               workspaceDropCommitted.current = true
@@ -1003,7 +1013,9 @@ export function WorkspaceBrowser({
   // without the field; they read as the default hide-archived view.
   const archivedFilter = useStore(s => s.archivedFilter ?? 'default')
   const groupsByActive = useStore(s => s.groupsByActive ?? false)
-  const pinnedWorkspaceIds = useStore(s => s.pinnedWorkspaceIds)
+  const pinnedWorkspaceIds = useStore(s => Array.isArray(s.pinnedWorkspaceIds)
+    ? s.pinnedWorkspaceIds
+    : EMPTY_PINNED_WORKSPACE_IDS)
   const pinnedWorkspaces = useMemo(() => new Set(pinnedWorkspaceIds), [pinnedWorkspaceIds])
   const groupExpansion = useStore(s => s.groupExpansion)
   const sessionOrderByAccount = useStore(s => s.sessionOrderByAccount)
