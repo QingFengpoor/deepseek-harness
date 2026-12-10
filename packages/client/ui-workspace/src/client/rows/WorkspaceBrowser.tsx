@@ -639,7 +639,7 @@ function SessionTree({
           startSession={startSession}
           drag={workspaceDragProps}
           pinned={pinned}
-          togglePin={workspaceId === undefined ? undefined : () => { toggleWorkspacePin(workspaceId) }}
+          onTogglePin={toggleWorkspacePin}
         />
         {childRows.length > 0 && (
           <div role="group">
