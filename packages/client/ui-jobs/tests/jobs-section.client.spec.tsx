@@ -127,6 +127,24 @@ describe('JobsSection visibility', () => {
 })
 
 describe('JobsSection rows', () => {
+  it('copies the selected job ID when commands match, including a job without output', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const observe = vi.fn(() => () => {})
+    render(<JobsSection {...props([
+      job(),
+      job({ id: 'bash-2' as JobView['id'], status: 'completed', finishedAt: 1_700_000_003_000 }),
+    ], observe)} />)
+    fireEvent.click(screen.getByRole('button', { name: '已结束 1' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '复制任务编号 · bash-2' }))
+    })
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('bash-2')
+    expect(screen.getByRole('button', { name: '已复制任务编号 · bash-2' })).toBeDefined()
+    expect(screen.getByRole('button', { name: '复制任务编号 · bash-1' })).toBeDefined()
+    expect(observe).not.toHaveBeenCalled()
+  })
+
   it('renders a settled job without retained output as a static row', () => {
     render(<JobsSection {...props([
       job({ id: 'subagent-1' as JobView['id'], kind: 'subagent', label: 'explore the repo', status: 'completed', finishedAt: 1_700_000_003_000 }),
@@ -315,10 +333,11 @@ describe('JobsSection rows', () => {
     expect(screen.getByText('bash · exit code: 71')).toBeDefined()
   })
 
-  it('keeps the trailing column on a row without output, with no chevron and no row button', () => {
+  it('keeps an empty chevron column and only the ID action on a row without output', () => {
     const view = render(<JobsSection {...props([job({ status: 'completed', finishedAt: 1_700_000_000_001 })])} />)
     const line = view.container.querySelector('[data-job-row]') as HTMLElement
-    expect(within(line).queryByRole('button')).toBeNull()
+    expect(within(line).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(['复制任务编号 · bash-1'])
     expect(line.lastElementChild?.getAttribute('aria-hidden')).toBe('true')
     expect(line.lastElementChild?.childElementCount).toBe(0)
   })
@@ -664,7 +683,7 @@ describe('JobsSection hover', () => {
       expect(document.querySelector('[data-session-panel-details]')).toBeNull()
       act(() => { vi.advanceTimersByTime(1) })
       const card = document.querySelector('[data-session-panel-details]') as HTMLElement
-      expect([...card.children].map(child => child.textContent)).toEqual(['bash', '运行中', '10秒'])
+      expect([...card.children].map(child => child.textContent)).toEqual(['bash', '任务编号 bash-1', '运行中', '10秒'])
     } finally {
       vi.useRealTimers()
     }

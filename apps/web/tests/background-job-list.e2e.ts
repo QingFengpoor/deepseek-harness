@@ -57,19 +57,17 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
-    await seedSession(scaffold, await readFile(FIXTURE, 'utf8'), SEED_ID)
+    const id = await seedSession(scaffold, await readFile(FIXTURE, 'utf8'), SEED_ID)
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    await workspace.attachSession(id)
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     tripwire = watchConsole(page)
+    await page.addInitScript((sessionId) => {
+      localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId }))
+    }, id)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-
-    const groupRow = page.locator('[role="treeitem"]').first()
-    await groupRow.waitFor({ timeout: 15_000 })
-    await groupRow.click()
-    const sessionRow = page.locator('[role="treeitem"]').nth(1)
-    await sessionRow.waitFor({ timeout: 10_000 })
-    await sessionRow.click()
 
     // Opening the session drives the Host's ordinary Agent resolution; the
     // job owner must be that exact live instance, never a second one.
@@ -111,6 +109,15 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     const row = list.getByRole('listitem').first()
     await row.waitFor({ timeout: 15_000 })
     await expect.poll(() => row.textContent()).toContain(COMMAND)
+    await row.locator('[data-job-label]').hover()
+    await page.getByText(`Job ID ${jobId}`, { exact: true }).waitFor()
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    const copyId = list.getByRole('button', { name: `Copy job ID · ${jobId}`, exact: true })
+    const expandOutput = row.getByRole('button', { name: `Show live output of ${COMMAND}`, exact: true })
+    await copyId.click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
+    expect(await expandOutput.getAttribute('aria-expanded')).toBe('false')
+    await page.getByRole('button', { name: `Job ID copied · ${jobId}`, exact: true }).waitFor({ state: 'hidden' })
     expect(await section.getByRole('heading', { name: 'Background jobs', level: 2 }).isVisible()).toBe(true)
     expect(await row.locator('[data-state="ongoing"]').count()).toBe(1)
     // The open panel lists the job, so the toggle keeps its glyph and its plain name.
@@ -146,6 +153,10 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     expect(await toggle.getAttribute('aria-expanded')).toBe('true')
     expect(scaffold.ctx.jobs.get(jobId, agent.id).status).toBe('killed')
 
+    await page.evaluate(() => navigator.clipboard.writeText(''))
+    await copyId.press('Enter')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
+    await page.getByRole('button', { name: `Job ID copied · ${jobId}`, exact: true }).waitFor({ state: 'hidden' })
     const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
     await compareOrRefreshGolden(SETTLED_EXPECTED, settled, MODE)
     expect(tripwire.pageErrors).toEqual([])
@@ -301,5 +312,66 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
 
   it('keeps its snapshot inventory closed', async () => {
     await assertFixtureInventory(SNAPSHOT_DIR, ['running.expected.md', 'settled.expected.md'])
+  })
+
+  it('distinguishes identical commands and avoids a false success when clipboard writes fail', async () => {
+    const section = (await showSessionPanel(page)).locator(SECTION)
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    const command = 'printf "copy check\\n"; sleep 20'
+    const ids: string[] = []
+    for (const index of [0, 1]) {
+      const result = await executeToolFixture(scaffold.ctx, {
+        signal: new AbortController().signal,
+        callId: brandString<ToolCallId>(`background-job-copy-${index}`),
+        name: 'bash',
+        arguments: { command, description: 'Emit output and stay open', run_in_background: true },
+        agent,
+      })
+      const receipt = result.content[0]
+      const jobId = receipt?.type === 'text' ? /^started background job (\S+)$/.exec(receipt.text)?.[1] : undefined
+      if (jobId === undefined) throw new Error('Bash did not return a background job ID')
+      ids.push(jobId)
+    }
+    expect(new Set(ids).size).toBe(2)
+
+    for (const jobId of ids) {
+      const copy = page.getByRole('button', { name: `Copy job ID · ${jobId}`, exact: true })
+      const row = section.getByRole('listitem').filter({ has: copy })
+      await row.locator('[data-job-label]').hover({ timeout: 5000 })
+      await page.getByText(`Job ID ${jobId}`, { exact: true }).waitFor({ timeout: 5000 })
+      await copy.press('Enter')
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
+      await page.getByRole('button', { name: `Job ID copied · ${jobId}`, exact: true }).waitFor({ state: 'hidden' })
+    }
+
+    const jobId = ids[0]!
+    const copy = page.getByRole('button', { name: `Copy job ID · ${jobId}`, exact: true })
+    const row = section.getByRole('listitem').filter({ has: copy })
+    await row.getByRole('button', { name: `Show live output of ${command}`, exact: true }).click()
+    await row.getByText('copy check', { exact: true }).waitFor({ timeout: 5000 })
+    const restore = await page.evaluateHandle(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        configurable: true,
+        value: async () => { throw new DOMException('Denied for test', 'NotAllowedError') },
+      })
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
+      return () => {
+        Reflect.deleteProperty(navigator.clipboard, 'writeText')
+        Reflect.deleteProperty(document, 'execCommand')
+      }
+    })
+    try {
+      await copy.click()
+      await section.getByRole('heading', { name: 'Background jobs' }).hover()
+      await row.locator('[data-job-label]').hover()
+      await page.getByText(`Job ID ${jobId}`, { exact: true }).waitFor({ timeout: 5000 })
+      expect(await copy.isVisible()).toBe(true)
+      expect(await row.getByText('copy check', { exact: true }).isVisible()).toBe(true)
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ids[1])
+    } finally {
+      await restore.evaluate((reset) => { reset() })
+      await restore.dispose()
+      for (const id of ids) scaffold.ctx.jobs.kill(brandString<JobId>(id), agent.id)
+    }
   })
 })

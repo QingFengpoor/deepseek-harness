@@ -16,6 +16,7 @@ import {
   terminalFailed,
   terminalExitLabel,
 } from '../models/terminal-card-model.ts'
+import { singleResultText } from '../models/raw-tool-call.ts'
 import { formatToolBody, toolRowModel, type ToolRowState } from '../models/tool-call-model.ts'
 import { CONVERSATION_NS as NS } from '../../locale.ts'
 import { ExitCodeBadge } from '../components/ExitCodeBadge.tsx'
@@ -57,6 +58,9 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
   const status = stateStatus(state, t)
   const { expanded, toggle: toggleExpand } = useDisclosure()
   const background = isBackgroundShellCall(block)
+  const backgroundReceipt = terminal?.card.background === true && 'kind' in block
+    ? singleResultText(block)
+    : undefined
   // Failed or interrupted background launches retain raw input/output, as do
   // other execution failures, persistent results, and spill previews.
   const genericBody = terminal === null
@@ -125,12 +129,14 @@ export const BashRow = memo(function BashRow({ toolName, block, sessionId, useSe
               )}
             </div>
           )}
+        {backgroundReceipt !== undefined && /^started background job \S+$/.test(backgroundReceipt)
+          && <code className={css.backgroundReceipt}>{backgroundReceipt}</code>}
         {inspect !== undefined && (
           <InspectButton label={t('row.inspect')} onClick={inspect} />
         )}
       </div>
     )
-  }, [background, body, inspect, labels, model.output, open, state, t, terminal])
+  }, [background, backgroundReceipt, body, inspect, labels, model.output, open, state, t, terminal])
   return (
     <div className={css.card} data-inspect-scope data-sample="bash" data-variant="bash" data-state={state}>
       {status !== null && <span className={css.visuallyHidden}>{status}</span>}

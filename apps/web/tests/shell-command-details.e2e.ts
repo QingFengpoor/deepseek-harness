@@ -68,20 +68,25 @@ it.each([
     args: { ...LONG_ARGS, command: `${LONG_ARGS.command}\necho done\n`, run_in_background: false },
     output: 'done\n[exit code: 0]',
   },
-])('expands $name to wrapped commands with only foreground output', async ({ name, args, output }) => {
+  {
+    name: 'promoted-multiline',
+    args: { ...LONG_ARGS, command: `${LONG_ARGS.command}\necho done\n`, run_in_background: false },
+    output: 'done\n[still running after 100ms; moved to background job bash-2]',
+  },
+])('expands $name to wrapped commands and the recorded result', async ({ name, args, output }) => {
   const scaffold = await launchWebScaffold({})
   try {
-    await seedSession(scaffold, await shellFixture(args, output), 'shell-command-details-browser')
+    const id = await seedSession(scaffold, await shellFixture(args, output), 'shell-command-details-browser')
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    await workspace.attachSession(id)
     const browser = await chromium.launch()
     try {
       const page = await newEnglishPage(browser)
       const tripwire = watchConsole(page)
+      await page.addInitScript((sessionId) => {
+        localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId }))
+      }, id)
       await page.goto(scaffold.authenticatedUrl)
-      await page.locator('[class*="frame"]').waitFor()
-      const group = page.getByRole('treeitem').first()
-      await group.waitFor()
-      await group.click()
-      await page.getByRole('treeitem').nth(1).click()
       const card = page.locator('[data-sample="bash"]').first()
       const row = card.locator('[data-disclosure-row]')
       await expandOwningTurnProcess(page, row)
@@ -98,13 +103,16 @@ it.each([
       if (background) {
         expect(await commands.allTextContents()).toEqual([args.command])
         expect(await card.locator('[data-terminal]').count()).toBe(1)
-        expect(await card.getByText(OUTPUT, { exact: true }).count()).toBe(0)
+        expect(await card.getByText(OUTPUT, { exact: true }).isVisible()).toBe(true)
         expect(await card.locator('[data-terminal][data-body], [data-terminal][data-running], [data-terminal] [data-state]').count()).toBe(0)
         expect(await card.getByRole('button', { name: 'Copy', exact: true }).count()).toBe(0)
       } else {
         expect(await commands.allTextContents()).toEqual([selectableText, 'echo done'])
         expect(await card.locator('[data-terminal]').count()).toBe(1)
         expect(await card.getByText('done', { exact: true }).count()).toBe(1)
+        if (name === 'promoted-multiline') {
+          expect(await card.getByText('[still running after 100ms; moved to background job bash-2]', { exact: true }).isVisible()).toBe(true)
+        }
       }
       expect(await card.getByRole('button', { name: 'Inspect', exact: true }).count()).toBe(1)
       for (const colorScheme of ['light', 'dark'] as const) {
@@ -170,13 +178,16 @@ it.each([
   const scaffold = await launchWebScaffold({})
   try {
     const id = await seedSession(scaffold, await shellFixture(ARGS, OUTPUT), 'shell-status-dot-browser')
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    await workspace.attachSession(id)
     const browser = await chromium.launch()
     try {
       const page = await newEnglishPage(browser)
       const tripwire = watchConsole(page)
+      await page.addInitScript((sessionId) => {
+        localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId }))
+      }, id)
       await page.goto(scaffold.authenticatedUrl)
-      await page.getByRole('treeitem').first().click()
-      await page.getByRole('treeitem').nth(1).click()
       await page.locator('[data-sample="bash"]').waitFor({ state: 'attached' })
       const resolved = await scaffold.ctx.sessionController.resolveAgent(id)
       if ('error' in resolved) throw resolved.error

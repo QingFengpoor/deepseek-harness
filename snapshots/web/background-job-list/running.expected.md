@@ -3,4 +3,5 @@
   - list:
     - listitem:
       - button "Show live output of for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done": for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done bash · running {{duration}}
+      - button "Copy job ID · bash-{{uuid}}"
       - button "Stop task for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done"

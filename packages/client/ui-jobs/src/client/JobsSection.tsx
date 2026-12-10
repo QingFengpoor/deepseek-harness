@@ -2,8 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
-  HoverCard, HoverCardGroup, IconChevronDownOutlineRegular, IconStopFillRegular, MarqueeText,
-  StateDot, type StateDotState, TerminalBlock, type TerminalBlockLabels, Tooltip, useHoverMarquee,
+  HoverCard, HoverCardGroup, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconCopyOutlineRegular,
+  IconStopFillRegular, MarqueeText, StateDot, type StateDotState, TerminalBlock, type TerminalBlockLabels,
+  Tooltip, useClipboardCopy, useHoverMarquee,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, PropsStore, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { createJobsSectionStore, JobGroup } from './jobs-store.ts'
@@ -202,8 +203,11 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
   const labelRef = useRef<HTMLSpanElement>(null)
   const marquee = useHoverMarquee(labelRef)
   const summaryId = useId()
-  // The stop control names its action in its own tooltip, so the row's hover card stays closed while the pointer is on it.
-  const [onStop, setOnStop] = useState(false)
+  // The action controls each have a tooltip. Only one overlay should open at a time.
+  const [hoveredAction, setHoveredAction] = useState<'copy' | 'stop'>()
+  const { copied, onCopy } = useClipboardCopy(job.id)
+  const copyLabel = t(copied ? 'id.copied' : 'id.copy')
+  const idLabel = t('id.label', { id: job.id })
   const toggle = useCallback((): void => { onToggleJob(job) }, [job, onToggleJob])
   const state = detail ?? status
   // The row shows the command alone; the kind and state reach assistive technology here and sighted users in the hover card.
@@ -224,9 +228,9 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
       {/* The card leaves the command out: it can run to many lines, and the row's output panel shows it in full. */}
       <HoverCard
         grouped
-        disabled={onStop && kill !== undefined}
+        disabled={hoveredAction === 'copy' || (hoveredAction === 'stop' && kill !== undefined)}
         content={renderFactorySlot('conversation.session.panel.details', {
-          lines: [job.kind],
+          lines: [job.kind, idLabel],
           status: { state: dotState(job), label: state },
           facts: [{ kind: 'duration', label: duration }],
         })}
@@ -251,6 +255,18 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
                 </button>
               )
               : <span className={css.row}>{body}</span>}
+            <Tooltip label={copyLabel} side="bottom" align="end" delayMs={500} portal>
+              <button
+                type="button"
+                className={css.copyId}
+                aria-label={`${copyLabel} · ${job.id}`}
+                onPointerEnter={() => { setHoveredAction('copy') }}
+                onPointerLeave={() => { setHoveredAction(undefined) }}
+                onClick={onCopy}
+              >
+                {copied ? <IconCheckOutlineRegular size={14} /> : <IconCopyOutlineRegular size={14} />}
+              </button>
+            </Tooltip>
             {kill !== undefined
               ? (
                 <Tooltip label={killTitle} side="bottom" align="end" delayMs={500} portal>
@@ -264,8 +280,8 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
                     data-kill-state={kill.state}
                     disabled={kill.state === 'pending'}
                     aria-label={killName}
-                    onPointerEnter={() => { setOnStop(true) }}
-                    onPointerLeave={() => { setOnStop(false) }}
+                    onPointerEnter={() => { setHoveredAction('stop') }}
+                    onPointerLeave={() => { setHoveredAction(undefined) }}
                     onClick={kill.onPress}
                   >
                     <IconStopFillRegular size={12} />

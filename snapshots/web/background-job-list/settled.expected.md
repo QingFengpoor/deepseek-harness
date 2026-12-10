@@ -4,4 +4,6 @@
     - listitem:
       - button "Finished 1" [expanded]
       - button "Clear"
-    - listitem: "for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done bash · signal: SIGTERM; cancelled by the user {{duration}}"
+    - listitem:
+      - text: "for _ in $(seq 1 3000); do [ -e .background-job-list.release ] && break; sleep 0.2; done bash · signal: SIGTERM; cancelled by the user {{duration}}"
+      - button "Copy job ID · bash-{{uuid}}"

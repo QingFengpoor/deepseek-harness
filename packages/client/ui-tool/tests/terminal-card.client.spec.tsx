@@ -674,7 +674,7 @@ describe('BashRow terminal card', () => {
     expect(view.queryByText('运行中')).toBeNull()
     expect(view.queryByText('已完成')).toBeNull()
     expect(view.queryByText('无输出')).toBeNull()
-    expect(view.queryByText(acknowledgement)).toBeNull()
+    expect(view.queryByText(acknowledgement)?.tagName ?? null).toBe(name === 'bash' ? 'CODE' : null)
     expect(view.queryByRole('button', { name: '复制' })).toBeNull()
     expect(result.call?.argsRaw).toBe(argsRaw)
     expect(result.content).toEqual([{ type: 'text', text: acknowledgement }])
@@ -688,7 +688,7 @@ describe('BashRow terminal card', () => {
     else fireEvent.click(row)
     expect(row.getAttribute('aria-expanded')).toBe('true')
     expect(view.container.querySelector('[data-command-text]')?.textContent).toBe(command.split('\n')[0])
-    expect(view.queryByText(acknowledgement)).toBeNull()
+    expect(view.queryByText(acknowledgement)?.tagName ?? null).toBe(name === 'bash' ? 'CODE' : null)
   })
 
   it.each([
