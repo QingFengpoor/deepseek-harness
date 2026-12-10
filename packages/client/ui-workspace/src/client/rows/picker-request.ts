@@ -62,18 +62,17 @@ export function startPickerRequest(
   const outcome = new Promise<PickerOutcome>((resolve) => {
     settle = resolve
     timer = setTimeout(() => { finish({ kind: 'timed-out' }) }, timeoutMs)
-    let answer: Promise<string | null>
-    try {
-      answer = pick()
-    } catch (reason: unknown) {
-      finish({ kind: 'failed', reason })
-      return
-    }
-    answer.then((path) => {
-      finish(path === null ? { kind: 'dismissed' } : { kind: 'path', path })
-    }, (reason: unknown) => {
-      finish({ kind: 'failed', reason })
-    })
+    // Route the picker through a promise chain rather than calling it inside a
+    // try: a synchronous throw, a non-thenable return, and a `then` accessor that
+    // throws all become a rejection this chain handles, instead of rejecting
+    // `outcome` (which no caller catches) and leaving the timer armed.
+    Promise.resolve()
+      .then(() => pick())
+      .then((path) => {
+        finish(path === null ? { kind: 'dismissed' } : { kind: 'path', path })
+      }, (reason: unknown) => {
+        finish({ kind: 'failed', reason })
+      })
   })
 
   return { outcome, cancel: () => { finish({ kind: 'cancelled' }) } }

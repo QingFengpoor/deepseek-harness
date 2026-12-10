@@ -1374,8 +1374,10 @@ export function WorkspaceBrowser({
     setCreateError(null)
   }, [abandonCreatePicker, createBusy])
   const addCreateRoot = useCallback(async (): Promise<void> => {
-    if (createBusy || createPicking) return
-    const generation = createGeneration.current
+    // The ref, not the state: two clicks in one frame must not both start a picker,
+    // which would orphan the first one with no handle left to cancel it.
+    if (createBusy || createPicker.current !== null) return
+    const generation = ++createGeneration.current
     setCreatePicking(true)
     setCreateError(null)
     const request = startPickerRequest(() => pickDirectory())
@@ -1399,15 +1401,20 @@ export function WorkspaceBrowser({
   }, [createBusy, createPicking, pickDirectory, t])
   const addCreatePath = useCallback((raw: string): void => {
     const path = raw.trim()
+    // Validated first: empty or duplicate input must not cancel a picker the user is
+    // still working with (the Enter key reaches here without the button's guard).
     if (path === '') return
     if (createRoots.includes(path)) {
       setCreateError(t('roots.duplicate'))
       return
     }
+    // A pasted path is the user choosing the manual route: drop the open picker so its
+    // late answer cannot append a second root or raise a stale timeout afterwards.
+    abandonCreatePicker()
     setCreateRoots(previous => [...previous, path])
     setCreatePathDraft('')
     setCreateError(null)
-  }, [createRoots, t])
+  }, [abandonCreatePicker, createRoots, t])
   const changeCreateTitle = useCallback((title: string): void => {
     setCreateTitle(title)
     setCreateError(null)
@@ -1421,17 +1428,18 @@ export function WorkspaceBrowser({
   }, [])
   const submitCreate = useCallback(async (): Promise<void> => {
     if (createBusy) return
-    // Submitting wins over a picker that is still open: the user moved on with the
-    // roots they already have, so abandon it instead of making them wait for the
-    // timeout. The generation bump keeps its late answer out of the closed form.
-    abandonCreatePicker()
     const roots = [...createRoots]
     const draft = createPathDraft.trim()
     if (draft !== '' && !roots.includes(draft)) roots.push(draft)
     if (roots.length === 0) {
+      // Nothing to submit: leave an open picker alone, the user may still be using it.
       setCreateError(t('workspace.createGroup.empty'))
       return
     }
+    // Submitting wins over a picker that is still open: the user moved on with the
+    // roots they already have, so abandon it instead of making them wait for the
+    // timeout. The generation bump keeps its late answer out of the closed form.
+    abandonCreatePicker()
     setCreateBusy(true)
     setCreateError(null)
     try {
@@ -1456,6 +1464,22 @@ export function WorkspaceBrowser({
     ? undefined
     : workspaces.find(workspace => workspace.workspaceId === rootsTargetId)
   const [rootsBusy, setRootsBusy] = useState<string | null>(null)
+  // Who holds `rootsBusy`. A write that started for one Workspace must not clear the
+  // claim another Workspace took after the first dialog closed or was deleted.
+  const rootsBusyOwner = useRef<WorkspaceId | null>(null)
+  /** Claim the dialog's mutation slot for one Workspace. */
+  const claimRootsBusy = useCallback((workspaceId: WorkspaceId, status: string): void => {
+    rootsBusyOwner.current = workspaceId
+    setRootsBusy(status)
+  }, [])
+  /** Release the slot only while it is still ours. */
+  const releaseRootsBusy = useCallback((workspaceId: WorkspaceId): void => {
+    if (rootsBusyOwner.current !== workspaceId) return
+    rootsBusyOwner.current = null
+    setRootsBusy(null)
+  }, [])
+  /** Whether this Workspace still owns the slot, i.e. its outcome may be reported. */
+  const ownsRootsBusy = useCallback((workspaceId: WorkspaceId): boolean => rootsBusyOwner.current === workspaceId, [])
   // Same split as the creation dialog: an unanswered picker is not a mutation.
   const [rootsPicking, setRootsPicking] = useState(false)
   const rootsGeneration = useRef(0)
@@ -1493,19 +1517,31 @@ export function WorkspaceBrowser({
     // and bump the generation so its late answer cannot add a root to this Workspace.
     abandonRootPicker()
     setRootsTargetId(rootsRequestId)
+    // The previous target's error, draft and removal confirmation must not leak into
+    // the dialog the user just opened for another Workspace.
+    setRootsError(null)
+    setRootPathDraft('')
+    setRootRemoveTarget(null)
+    setRootMigrateTarget(null)
   }, [abandonRootPicker, rootsRequestId])
   // The dialog renders only while its target exists, so a Workspace deleted elsewhere
   // closes it without going through `closeRoots`: drop the picker and any busy claim.
   useEffect(() => {
     if (rootsTargetId === null || rootsTarget !== undefined) return
     abandonRootPicker()
+    // Hand the slot back and drop our ownership: a write still in flight for the
+    // deleted Workspace must not clear whatever the next dialog claims.
+    rootsBusyOwner.current = null
     setRootsBusy(null)
+    // Settle the shared request too, or the same Workspace can never reopen: the
+    // request id would be unchanged, so the retarget effect above never fires.
+    settleWorkspaceAction()
     setRootsTargetId(null)
     setRootsError(null)
     setRootPathDraft('')
     setRootRemoveTarget(null)
     setRootMigrateTarget(null)
-  }, [abandonRootPicker, rootsTarget, rootsTargetId])
+  }, [abandonRootPicker, rootsTarget, rootsTargetId, settleWorkspaceAction])
   const closeRoots = useCallback(() => {
     if (rootsBusy !== null) return
     abandonRootPicker()
@@ -1513,12 +1549,13 @@ export function WorkspaceBrowser({
     setRootsTargetId(null)
     setRootsError(null)
     setRootRemoveTarget(null)
+    setRootMigrateTarget(null)
     setRootPathDraft('')
   }, [abandonRootPicker, rootsBusy, settleWorkspaceAction])
   const addRoot = useCallback(async (): Promise<void> => {
-    if (rootsTarget === undefined || rootsBusy !== null || rootsPicking) return
+    if (rootsTarget === undefined || rootsBusy !== null || rootsPicker.current !== null) return
     const workspaceId = rootsTarget.workspaceId
-    const generation = rootsGeneration.current
+    const generation = ++rootsGeneration.current
     setRootsPicking(true)
     setRootsError(null)
     const request = startPickerRequest(() => pickDirectory())
@@ -1544,45 +1581,49 @@ export function WorkspaceBrowser({
       return
     }
     if (outcome.kind !== 'path') return
-    setRootsBusy('add')
+    claimRootsBusy(workspaceId, 'add')
     try {
       await addPath(workspaceId, outcome.path)
     } catch (reason: unknown) {
-      setRootsError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      // Only the Workspace that still holds the slot reports its failure; a dialog
+      // opened for another Workspace must not show this one's error.
+      if (ownsRootsBusy(workspaceId)) {
+        setRootsError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      }
     } finally {
-      // Release our own claim unconditionally: a generation bump (the dialog
-      // retargeted mid-write) must not leave the next dialog stuck on "adding".
-      setRootsBusy(null)
+      releaseRootsBusy(workspaceId)
     }
-  }, [addPath, pickDirectory, rootsBusy, rootsPicking, rootsTarget, t])
+  }, [addPath, claimRootsBusy, ownsRootsBusy, pickDirectory, releaseRootsBusy, rootsBusy, rootsPicking, rootsTarget, t])
   const addRootPath = useCallback(async (): Promise<void> => {
-    // A manual mutation wins over a picker that is still open: abandon it first.
-    abandonRootPicker()
     if (rootsTarget === undefined || rootsBusy !== null) return
     const path = rootPathDraft.trim()
+    // Validate before abandoning: an empty Enter press must not cancel a picker the
+    // user is still working with.
     if (path === '') return
     if (rootsTarget.paths.includes(path)) {
       setRootsError(t('roots.duplicate'))
       return
     }
     const workspaceId = rootsTarget.workspaceId
-    setRootsBusy('manual')
+    abandonRootPicker()
+    claimRootsBusy(workspaceId, 'manual')
     setRootsError(null)
     try {
       await addPath(workspaceId, path)
       setRootPathDraft('')
     } catch (reason: unknown) {
-      setRootsError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      if (ownsRootsBusy(workspaceId)) {
+        setRootsError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      }
     } finally {
-      setRootsBusy(null)
+      releaseRootsBusy(workspaceId)
     }
-  }, [addPath, pickDirectory, rootPathDraft, rootsBusy, rootsTarget, t])
+  }, [abandonRootPicker, addPath, claimRootsBusy, ownsRootsBusy, releaseRootsBusy, rootPathDraft, rootsBusy, rootsTarget, t])
   const removeRoot = useCallback(async (path: string, migrateTo?: string): Promise<void> => {
-    // A manual mutation wins over a picker that is still open: abandon it first.
-    abandonRootPicker()
     if (rootsTarget === undefined || rootsBusy !== null) return
     const workspaceId = rootsTarget.workspaceId
-    setRootsBusy(path)
+    abandonRootPicker()
+    claimRootsBusy(workspaceId, path)
     setRootsError(null)
     try {
       if (migrateTo !== undefined) {
@@ -1596,26 +1637,29 @@ export function WorkspaceBrowser({
       setRootRemoveTarget(null)
       setRootMigrateTarget(null)
     } catch (reason: unknown) {
-      setRootsError(t('roots.removeFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      if (ownsRootsBusy(workspaceId)) {
+        setRootsError(t('roots.removeFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      }
     } finally {
-      setRootsBusy(null)
+      releaseRootsBusy(workspaceId)
     }
-  }, [removePath, rootsBusy, rootsTarget, t])
+  }, [abandonRootPicker, claimRootsBusy, ownsRootsBusy, releaseRootsBusy, removePath, rootsBusy, rootsTarget, t])
   const makePrimary = useCallback(async (path: string): Promise<void> => {
-    // A manual mutation wins over a picker that is still open: abandon it first.
-    abandonRootPicker()
     if (rootsTarget === undefined || rootsBusy !== null) return
     const workspaceId = rootsTarget.workspaceId
-    setRootsBusy(path)
+    abandonRootPicker()
+    claimRootsBusy(workspaceId, path)
     setRootsError(null)
     try {
       await setPrimaryPath(workspaceId, path)
     } catch (reason: unknown) {
-      setRootsError(t('roots.primaryFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      if (ownsRootsBusy(workspaceId)) {
+        setRootsError(t('roots.primaryFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+      }
     } finally {
-      setRootsBusy(null)
+      releaseRootsBusy(workspaceId)
     }
-  }, [rootsBusy, rootsTarget, setPrimaryPath, t])
+  }, [abandonRootPicker, claimRootsBusy, ownsRootsBusy, releaseRootsBusy, rootsBusy, rootsTarget, setPrimaryPath, t])
 
   const changeRootPathDraft = useCallback((draft: string): void => {
     setRootPathDraft(draft)

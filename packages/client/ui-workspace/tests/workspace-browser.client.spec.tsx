@@ -1899,6 +1899,145 @@ describe('WorkspaceBrowser', () => {
     expect(addPath).not.toHaveBeenCalled()
   })
 
+  it('drops the picker when a path is pasted, so no stale timeout lands in the form', async () => {
+    let answer: (path: string | null) => void = () => {}
+    const pickDirectory = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve }))
+    const createWorkspace = vi.fn()
+    mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([])),
+      createWorkspace,
+      pickDirectory,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '新建多根工作区' }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByText('添加根目录…'))
+    await waitFor(() => { expect(dialog.getByText('正在选择目录…')).toBeTruthy() })
+    fireEvent.change(dialog.getByLabelText('粘贴绝对路径'), { target: { value: '/w/manual' } })
+    fireEvent.click(dialog.getByText('添加'))
+    await waitFor(() => { expect(dialog.getByText('manual')).toBeTruthy() })
+    // The picking label is gone: pasting took the manual route and abandoned the picker.
+    expect(dialog.queryByText('正在选择目录…')).toBeNull()
+    // A late answer must not append a second root the user never picked.
+    answer('/w/late')
+    await act(async () => { await Promise.resolve() })
+    expect(dialog.queryByText('late')).toBeNull()
+    // And the abandoned request's timer cannot raise the timeout message later.
+    vi.useFakeTimers()
+    try {
+      await act(async () => { vi.advanceTimersByTime(20_000) })
+      expect(dialog.queryByText(/目录选择器没有响应/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps an open picker when Enter is pressed in an empty path field', async () => {
+    const multi = { ...workspace('alpha', []), paths: ['/w/a'] }
+    let answer: (path: string | null) => void = () => {}
+    const pickDirectory = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve }))
+    const addPath = vi.fn(async () => multi)
+    const b = mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([multi])),
+      addPath,
+      pickDirectory,
+    })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByText('添加根目录…'))
+    await waitFor(() => { expect(dialog.getByText('正在选择目录…')).toBeTruthy() })
+    // Enter in the empty field reaches the handler without the button's disabled guard.
+    fireEvent.keyDown(dialog.getByLabelText('粘贴绝对路径'), { key: 'Enter' })
+    await act(async () => { await Promise.resolve() })
+    expect(addPath).not.toHaveBeenCalled()
+    // Still picking: the picker was not silently cancelled by that keystroke.
+    expect(dialog.getByText('正在选择目录…')).toBeTruthy()
+    answer('/w/picked')
+    await waitFor(() => { expect(addPath).toHaveBeenCalledWith(wid('alpha'), '/w/picked') })
+  })
+
+  it('settles the shared request when the target Workspace disappears, so it can reopen', async () => {
+    const alpha = { ...workspace('alpha', []), paths: ['/w/a'] }
+    const b = mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([alpha])),
+    })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    // The Workspace is deleted elsewhere while its dialog is open.
+    rerender(b, { useWorkspaces: hook(workspaceState([])) })
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    // Reopening the same Workspace must work: the stale request was settled above.
+    rerender(b, { useWorkspaces: hook(workspaceState([alpha])) })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    await waitFor(() => { expect(screen.getByRole('dialog')).toBeTruthy() })
+  })
+
+  it('does not leak one Workspace draft or error into the next', async () => {
+    const alpha = { ...workspace('alpha', []), paths: ['/w/a'] }
+    const beta = { ...workspace('beta', []), paths: ['/w/b'] }
+    const addPath = vi.fn(async () => { throw new Error('refused') })
+    const b = mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([alpha, beta])),
+      addPath,
+    })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    let dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText('粘贴绝对路径'), { target: { value: '/w/manual' } })
+    fireEvent.click(dialog.getByText('添加'))
+    await waitFor(() => { expect(dialog.getByText(/添加根目录失败/)).toBeTruthy() })
+    // Retarget: the failure and the draft belong to the previous Workspace only.
+    b.openDialog(wid('beta'), 'beta', 'roots')
+    await waitFor(() => { expect(within(screen.getByRole('dialog')).queryByText(/添加根目录失败/)).toBeNull() })
+    dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByLabelText('粘贴绝对路径').value).toBe('')
+  })
+
+  it('never lets a finished write for a deleted Workspace clear the next one\'s lock', async () => {
+    const alpha = { ...workspace('alpha', []), paths: ['/w/a', '/w/a-two'] }
+    const beta = { ...workspace('beta', []), paths: ['/w/b', '/w/b-two'] }
+    let releaseAlphaWrite: (failure: unknown) => void = () => {}
+    const addPath = vi.fn(() => new Promise<WorkspaceView>((_resolve, reject) => {
+      releaseAlphaWrite = reject
+    }))
+    let releaseBetaPrimary: () => void = () => {}
+    const setPrimaryPath = vi.fn(async () => {
+      await new Promise<void>((resolve) => { releaseBetaPrimary = resolve })
+      return beta
+    })
+    const b = mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([alpha, beta])),
+      addPath,
+      setPrimaryPath,
+      pickDirectory: vi.fn(async () => '/w/a-three'),
+    })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('添加根目录…'))
+    await waitFor(() => { expect(addPath).toHaveBeenCalledTimes(1) })
+    // alpha is deleted while its write is still in flight.
+    rerender(b, { useWorkspaces: hook(workspaceState([beta])) })
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    // beta opens and takes the mutation slot.
+    b.openDialog(wid('beta'), 'beta', 'roots')
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByText('设为主根'))
+    await waitFor(() => { expect(setPrimaryPath).toHaveBeenCalledTimes(1) })
+    // alpha's write now fails; it must not report into beta nor release beta's lock.
+    releaseAlphaWrite(new Error('alpha gone'))
+    await act(async () => { await Promise.resolve() })
+    expect(dialog.queryByText(/添加根目录失败/)).toBeNull()
+    // Every row action in beta stays disabled: alpha's failure released nothing here.
+    for (const button of dialog.getAllByText('移除根目录')) {
+      expect((button as HTMLButtonElement).disabled).toBe(true)
+    }
+    releaseBetaPrimary()
+    await act(async () => { await Promise.resolve() })
+    expect(setPrimaryPath).toHaveBeenCalledTimes(1)
+  })
+
   it('auto-expands the Ungrouped bucket for a loose current session; its header has no menu and its ＋ is inert', () => {
     mount({
       useSessions: hook(sessionState([summary('loose', 1)], { main: sid('loose') })),
