@@ -115,7 +115,11 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       },
       setGroupExpanded: (d, key: string, expanded: boolean) => { d.groupExpansion[key] = expanded },
       retainAccountKeys: (d, workspaceKeys: readonly string[]) => {
-        const retained = new Set(workspaceKeys)
+        const retained = new Set<string>(workspaceKeys)
+        const savedPins: unknown = d.pinnedWorkspaceIds
+        d.pinnedWorkspaceIds = Array.isArray(savedPins)
+          ? savedPins.filter((id: unknown): id is WorkspaceId => typeof id === 'string' && retained.has(id))
+          : []
         d.groupExpansion = Object.fromEntries(
           Object.entries(d.groupExpansion).filter(([key]) => retained.has(key)),
         )
@@ -156,7 +160,10 @@ export function createWorkspaceViewStore(): EngineStoreHandle<WorkspaceViewState
       setArchivedFilter: (d, filter: ArchivedFilter) => { d.archivedFilter = filter },
       setGroupsByActive: (d, active) => { d.groupsByActive = active },
       toggleWorkspacePin: (d, workspaceId) => {
-        const pins = d.pinnedWorkspaceIds ?? []
+        const savedPins: unknown = d.pinnedWorkspaceIds
+        const pins: WorkspaceId[] = Array.isArray(savedPins)
+          ? savedPins.filter((id: unknown): id is WorkspaceId => typeof id === 'string')
+          : []
         d.pinnedWorkspaceIds = pins.includes(workspaceId)
           ? pins.filter(id => id !== workspaceId)
           : [workspaceId, ...pins]
