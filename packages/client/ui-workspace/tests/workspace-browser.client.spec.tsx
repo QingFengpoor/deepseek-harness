@@ -1795,6 +1795,110 @@ describe('WorkspaceBrowser', () => {
     expect(now.queryByText('/w/late')).toBeNull()
   })
 
+  it('reports a picked root the host refused instead of raising an unhandled rejection', async () => {
+    const multi = { ...workspace('alpha', []), paths: ['/w/a'] }
+    const rejection: unknown[] = []
+    const onUnhandled = (reason: unknown): void => { rejection.push(reason) }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const addPath = vi.fn(async () => { throw new Error('not a directory') })
+      const b = mount({
+        useSessions: hook(sessionState([])),
+        useWorkspaces: hook(workspaceState([multi])),
+        addPath,
+        pickDirectory: vi.fn(async () => '/w/broken'),
+      })
+      b.openDialog(wid('alpha'), 'alpha', 'roots')
+      const dialog = within(screen.getByRole('dialog'))
+      fireEvent.click(dialog.getByText('添加根目录…'))
+      await waitFor(() => { expect(addPath).toHaveBeenCalledWith(wid('alpha'), '/w/broken') })
+      // The dialog owns the failure: it must be shown, not thrown into the void.
+      await waitFor(() => { expect(dialog.getByText(/添加根目录失败/)).toBeTruthy() })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      expect(rejection).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+
+  it('cancels an open picker when a manual root mutation starts', async () => {
+    const multi = { ...workspace('alpha', []), paths: ['/w/a'] }
+    let answer: (path: string | null) => void = () => {}
+    const pickDirectory = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve }))
+    let releaseManual: () => void = () => {}
+    const addPath = vi.fn(async (_workspaceId: WorkspaceId, path: string) => {
+      if (path === '/w/manual') await new Promise<void>((resolve) => { releaseManual = resolve })
+      return multi
+    })
+    const b = mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([multi])),
+      addPath,
+      pickDirectory,
+    })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByText('添加根目录…'))
+    await waitFor(() => { expect(dialog.getByText('正在选择目录…')).toBeTruthy() })
+    fireEvent.change(dialog.getByLabelText('粘贴绝对路径'), { target: { value: '/w/manual' } })
+    fireEvent.click(dialog.getByText('添加'))
+    await waitFor(() => { expect(addPath).toHaveBeenCalledTimes(1) })
+    // The abandoned picker answers while the manual write is still in flight; it must
+    // not start a second, concurrent addPath for the Workspace.
+    answer('/w/picked')
+    await act(async () => { await Promise.resolve() })
+    expect(addPath).toHaveBeenCalledTimes(1)
+    releaseManual()
+    await act(async () => { await Promise.resolve() })
+    expect(addPath).toHaveBeenCalledTimes(1)
+  })
+
+  it('submits the creation dialog while the picker is still open and drops its answer', async () => {
+    let answer: (path: string | null) => void = () => {}
+    const pickDirectory = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve }))
+    const created = { ...workspace('group', []), paths: ['/w/manual'] }
+    const createWorkspace = vi.fn(async () => created)
+    mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([])),
+      createWorkspace,
+      pickDirectory,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '新建多根工作区' }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByText('添加根目录…'))
+    await waitFor(() => { expect(dialog.getByText('正在选择目录…')).toBeTruthy() })
+    fireEvent.change(dialog.getByLabelText('粘贴绝对路径'), { target: { value: '/w/manual' } })
+    fireEvent.click(dialog.getByText('添加'))
+    fireEvent.click(dialog.getByText('创建多根工作区'))
+    await waitFor(() => { expect(createWorkspace).toHaveBeenCalledWith({ paths: ['/w/manual'] }) })
+    // The abandoned picker answers after the dialog settled: nothing may reopen.
+    answer('/w/late')
+    await act(async () => { await Promise.resolve() })
+    expect(createWorkspace).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('cancels an open picker when the browser unmounts', async () => {
+    const multi = { ...workspace('alpha', []), paths: ['/w/a'] }
+    let answer: (path: string | null) => void = () => {}
+    const pickDirectory = vi.fn(() => new Promise<string | null>((resolve) => { answer = resolve }))
+    const addPath = vi.fn(async () => multi)
+    const b = mount({
+      useSessions: hook(sessionState([])),
+      useWorkspaces: hook(workspaceState([multi])),
+      addPath,
+      pickDirectory,
+    })
+    b.openDialog(wid('alpha'), 'alpha', 'roots')
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('添加根目录…'))
+    await waitFor(() => { expect(pickDirectory).toHaveBeenCalledTimes(1) })
+    b.view.unmount()
+    answer('/w/after-unmount')
+    await act(async () => { await Promise.resolve() })
+    expect(addPath).not.toHaveBeenCalled()
+  })
+
   it('auto-expands the Ungrouped bucket for a loose current session; its header has no menu and its ＋ is inert', () => {
     mount({
       useSessions: hook(sessionState([summary('loose', 1)], { main: sid('loose') })),

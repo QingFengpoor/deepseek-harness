@@ -85,7 +85,7 @@ export function CreateGroupDialog({
   const footer = (
     <>
       <Button variant="outline" disabled={busy} onClick={onClose}>{t('cancel')}</Button>
-      <Button variant="primary" disabled={busy || picking || roots.length === 0} onClick={submit}>
+      <Button variant="primary" disabled={busy || roots.length === 0} onClick={submit}>
         {t('workspace.createGroup.action')}
       </Button>
     </>

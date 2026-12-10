@@ -1350,28 +1350,29 @@ export function WorkspaceBrowser({
   // or switching target bumps it, so a late answer lands nowhere.
   const createGeneration = useRef(0)
   const createPicker = useRef<PickerRequest | null>(null)
-  const openCreate = useCallback(() => {
+  /** Abandon an open creation picker; its answer lands nowhere once the form moved on. */
+  const abandonCreatePicker = useCallback((): void => {
     createGeneration.current += 1
     createPicker.current?.cancel()
     createPicker.current = null
     setCreatePicking(false)
+  }, [])
+  const openCreate = useCallback(() => {
+    abandonCreatePicker()
     setCreateRoots([])
     setCreateTitle('')
     setCreatePathDraft('')
     setCreateError(null)
     setCreateOpen(true)
-  }, [])
+  }, [abandonCreatePicker])
   const closeCreate = useCallback(() => {
     // Only a real creation blocks closing; an unanswered picker must not trap the
     // dialog, which is the whole point of `createPicking` being a separate state.
     if (createBusy) return
-    createGeneration.current += 1
-    createPicker.current?.cancel()
-    createPicker.current = null
-    setCreatePicking(false)
+    abandonCreatePicker()
     setCreateOpen(false)
     setCreateError(null)
-  }, [createBusy])
+  }, [abandonCreatePicker, createBusy])
   const addCreateRoot = useCallback(async (): Promise<void> => {
     if (createBusy || createPicking) return
     const generation = createGeneration.current
@@ -1420,6 +1421,10 @@ export function WorkspaceBrowser({
   }, [])
   const submitCreate = useCallback(async (): Promise<void> => {
     if (createBusy) return
+    // Submitting wins over a picker that is still open: the user moved on with the
+    // roots they already have, so abandon it instead of making them wait for the
+    // timeout. The generation bump keeps its late answer out of the closed form.
+    abandonCreatePicker()
     const roots = [...createRoots]
     const draft = createPathDraft.trim()
     if (draft !== '' && !roots.includes(draft)) roots.push(draft)
@@ -1455,6 +1460,26 @@ export function WorkspaceBrowser({
   const [rootsPicking, setRootsPicking] = useState(false)
   const rootsGeneration = useRef(0)
   const rootsPicker = useRef<PickerRequest | null>(null)
+  // An unmount leaves nothing that may still answer: cancel both pickers so a late
+  // path cannot write into a component that is gone, and so no timer outlives it.
+  useEffect(() => () => {
+    createGeneration.current += 1
+    createPicker.current?.cancel()
+    createPicker.current = null
+    rootsGeneration.current += 1
+    rootsPicker.current?.cancel()
+    rootsPicker.current = null
+  }, [])
+  /**
+   * Abandon a picker that is still open: its answer becomes meaningless as soon as
+   * the user closes the dialog, retargets it, or starts a different mutation.
+   */
+  const abandonRootPicker = useCallback((): void => {
+    rootsGeneration.current += 1
+    rootsPicker.current?.cancel()
+    rootsPicker.current = null
+    setRootsPicking(false)
+  }, [])
   const [rootsError, setRootsError] = useState<string | null>(null)
   const [rootPathDraft, setRootPathDraft] = useState('')
   const [rootRemoveTarget, setRootRemoveTarget] = useState<string | null>(null)
@@ -1466,24 +1491,30 @@ export function WorkspaceBrowser({
     if (rootsRequestId === null) return
     // A new target makes any picker started for the old one meaningless: cancel it
     // and bump the generation so its late answer cannot add a root to this Workspace.
-    rootsGeneration.current += 1
-    rootsPicker.current?.cancel()
-    rootsPicker.current = null
-    setRootsPicking(false)
+    abandonRootPicker()
     setRootsTargetId(rootsRequestId)
-  }, [rootsRequestId])
+  }, [abandonRootPicker, rootsRequestId])
+  // The dialog renders only while its target exists, so a Workspace deleted elsewhere
+  // closes it without going through `closeRoots`: drop the picker and any busy claim.
+  useEffect(() => {
+    if (rootsTargetId === null || rootsTarget !== undefined) return
+    abandonRootPicker()
+    setRootsBusy(null)
+    setRootsTargetId(null)
+    setRootsError(null)
+    setRootPathDraft('')
+    setRootRemoveTarget(null)
+    setRootMigrateTarget(null)
+  }, [abandonRootPicker, rootsTarget, rootsTargetId])
   const closeRoots = useCallback(() => {
     if (rootsBusy !== null) return
-    rootsGeneration.current += 1
-    rootsPicker.current?.cancel()
-    rootsPicker.current = null
-    setRootsPicking(false)
+    abandonRootPicker()
     settleWorkspaceAction()
     setRootsTargetId(null)
     setRootsError(null)
     setRootRemoveTarget(null)
     setRootPathDraft('')
-  }, [rootsBusy, settleWorkspaceAction])
+  }, [abandonRootPicker, rootsBusy, settleWorkspaceAction])
   const addRoot = useCallback(async (): Promise<void> => {
     if (rootsTarget === undefined || rootsBusy !== null || rootsPicking) return
     const workspaceId = rootsTarget.workspaceId
@@ -1492,29 +1523,41 @@ export function WorkspaceBrowser({
     setRootsError(null)
     const request = startPickerRequest(() => pickDirectory())
     rootsPicker.current = request
+    let outcome: Awaited<typeof request.outcome>
     try {
-      const outcome = await request.outcome
-      // The dialog may have closed or retargeted while the picker was open: a late
-      // answer must never add a root to whatever Workspace is shown now.
-      if (rootsGeneration.current !== generation) return
-      if (outcome.kind === 'path') {
-        setRootsBusy('add')
-        try {
-          await addPath(workspaceId, outcome.path)
-        } finally {
-          if (rootsGeneration.current === generation) setRootsBusy(null)
-        }
-      } else if (outcome.kind === 'timed-out') {
-        setRootsError(t('roots.pickerTimeout'))
-      } else if (outcome.kind === 'failed') {
-        setRootsError(t('roots.addFailed', { message: outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason) }))
-      }
+      outcome = await request.outcome
     } finally {
+      // Leave the picking state before the mutation starts, so the dialog can show
+      // "adding root…" instead of "choosing a directory…" for the whole upload.
       if (rootsPicker.current === request) rootsPicker.current = null
       if (rootsGeneration.current === generation) setRootsPicking(false)
     }
+    // The dialog may have closed or retargeted while the picker was open: a late
+    // answer must never add a root to whatever Workspace is shown now.
+    if (rootsGeneration.current !== generation) return
+    if (outcome.kind === 'timed-out') {
+      setRootsError(t('roots.pickerTimeout'))
+      return
+    }
+    if (outcome.kind === 'failed') {
+      setRootsError(t('roots.addFailed', { message: outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason) }))
+      return
+    }
+    if (outcome.kind !== 'path') return
+    setRootsBusy('add')
+    try {
+      await addPath(workspaceId, outcome.path)
+    } catch (reason: unknown) {
+      setRootsError(t('roots.addFailed', { message: reason instanceof Error ? reason.message : String(reason) }))
+    } finally {
+      // Release our own claim unconditionally: a generation bump (the dialog
+      // retargeted mid-write) must not leave the next dialog stuck on "adding".
+      setRootsBusy(null)
+    }
   }, [addPath, pickDirectory, rootsBusy, rootsPicking, rootsTarget, t])
   const addRootPath = useCallback(async (): Promise<void> => {
+    // A manual mutation wins over a picker that is still open: abandon it first.
+    abandonRootPicker()
     if (rootsTarget === undefined || rootsBusy !== null) return
     const path = rootPathDraft.trim()
     if (path === '') return
@@ -1535,6 +1578,8 @@ export function WorkspaceBrowser({
     }
   }, [addPath, pickDirectory, rootPathDraft, rootsBusy, rootsTarget, t])
   const removeRoot = useCallback(async (path: string, migrateTo?: string): Promise<void> => {
+    // A manual mutation wins over a picker that is still open: abandon it first.
+    abandonRootPicker()
     if (rootsTarget === undefined || rootsBusy !== null) return
     const workspaceId = rootsTarget.workspaceId
     setRootsBusy(path)
@@ -1557,6 +1602,8 @@ export function WorkspaceBrowser({
     }
   }, [removePath, rootsBusy, rootsTarget, t])
   const makePrimary = useCallback(async (path: string): Promise<void> => {
+    // A manual mutation wins over a picker that is still open: abandon it first.
+    abandonRootPicker()
     if (rootsTarget === undefined || rootsBusy !== null) return
     const workspaceId = rootsTarget.workspaceId
     setRootsBusy(path)
