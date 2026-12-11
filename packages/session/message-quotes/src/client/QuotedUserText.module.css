@@ -5,6 +5,15 @@
   max-width: 100%;
 }
 
+/* Sent-message quote: cap the preview with a fixed width so the inline-flex
+   row is not stretched to the quote's max-content, leaving a gap before the
+   comment (the 80% in QuotePreview resolves against that stretched row). */
+.annotated > [data-quote-preview] {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 300px;
+}
+
 .seq {
   flex-shrink: 0;
   min-width: 16px;
@@ -27,4 +36,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 40ch;
+  flex: 0 1 auto;
+  min-width: 0;
 }
