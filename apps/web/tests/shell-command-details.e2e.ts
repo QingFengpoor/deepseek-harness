@@ -9,7 +9,7 @@ import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   seedSession, watchConsole, webSnapshotMode,
 } from './scaffold.ts'
-import { expandOwningTurnProcess, newEnglishPage, saveFailureShot } from './support.ts'
+import { expandOwningTurnProcess, newEnglishPage, saveEvidenceShot } from './support.ts'
 import { expectFirstLineTerminalState, expectWrappedCommandText } from './terminal-command-browser.ts'
 
 const COMMAND = 'node ./scripts/start-worker.mjs --workspace=/tmp/diagnostics/long-workspace-name-for-background-command-details --log-level=debug --trace-tag=background-shell-full-command-selection --include=worker,lifecycle,transport,subscriptions --output=/tmp/diagnostics/background-worker.log'
@@ -115,7 +115,7 @@ it.each([
         expect(await card.locator('[data-terminal]').count()).toBe(1)
         const jobId = toolName === 'pwsh' ? PWSH_OUTPUT.slice('started background job '.length) : OUTPUT.slice('started background job '.length)
         expect(await card.getByText(`Background job ID ${jobId}`, { exact: true }).isVisible()).toBe(true)
-        if (name === 'background') await saveFailureShot(page, 'job-id-bash-evidence')
+        if (name === 'background') await saveEvidenceShot(page, 'job-id-bash-evidence')
         expect(await card.locator('[data-terminal][data-body], [data-terminal][data-running], [data-terminal] [data-state]').count()).toBe(0)
         expect(await card.getByRole('button', { name: 'Copy', exact: true }).count()).toBe(0)
       } else {
@@ -127,7 +127,9 @@ it.each([
           expect(await receipt.isVisible()).toBe(true)
           expect(await receipt.evaluate(element => element.closest('[data-terminal-output]'))).toBeNull()
           expect(await card.locator('[data-terminal-output]').evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
-          expect(await card.locator('[data-terminal-state-label]').textContent()).toBe('Running')
+          expect(await card.locator('[data-terminal-state-label]').textContent()).toBe('Moved to background')
+          expect(await card.locator('[data-terminal][data-running]').count()).toBe(0)
+          expect(await card.getByRole('button', { name: 'Copy', exact: true }).count()).toBe(1)
           expect(await card.locator('[data-terminal-output]').textContent()).toContain(`[still running after 100ms; moved to background job ${jobId}]`)
         } else expect(await card.getByText('done', { exact: true }).count()).toBe(1)
       }
@@ -147,7 +149,7 @@ it.each([
             await inputSection.evaluate((element) => { element.scrollTop = 0 })
             await row.focus()
             await page.keyboard.press('Tab')
-            const focusTarget = background || name.includes('promoted')
+            const focusTarget = background
               ? inputSection
               : card.getByRole('button', { name: 'Copy', exact: true })
             expect(await focusTarget.evaluate(element => document.activeElement === element)).toBe(true)
@@ -244,8 +246,7 @@ it.each([
       const backgroundResult = name === 'bash' ? OUTPUT : PWSH_OUTPUT
       expect(await header.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
       expect(await card.getByRole('button', { name: 'Copy', exact: true }).count()).toBe(0)
-      const states = name.includes('promoted') ? ['ongoing'] as const : ['ongoing', 'done'] as const
-      for (const state of states) {
+      for (const state of ['ongoing', 'done'] as const) {
         if (state === 'done') {
           session.append('tool/result', {
             turn: 2, step: 1,

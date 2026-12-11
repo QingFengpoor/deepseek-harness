@@ -207,7 +207,8 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
   const [hoveredAction, setHoveredAction] = useState<'copy' | 'stop'>()
   const { copied, onCopy } = useClipboardCopy(job.id)
   const copyLabel = t(copied ? 'id.copied' : 'id.copy')
-  const copyTooltip = t(copied ? 'id.copiedTooltip' : 'id.copyTooltip', { id: job.id })
+  // One string serves as both the visible tooltip and the accessible name.
+  const copyName = `${copyLabel} · ${job.id}`
   const idLabel = t('id.label', { id: job.id })
   const toggle = useCallback((): void => { onToggleJob(job) }, [job, onToggleJob])
   const state = detail ?? status
@@ -256,11 +257,11 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
                 </button>
               )
               : <span className={css.row}>{body}</span>}
-            <Tooltip label={copyTooltip} side="bottom" align="end" delayMs={500} portal>
+            <Tooltip label={copyName} side="bottom" align="end" delayMs={500} portal>
               <button
                 type="button"
                 className={css.copyId}
-                aria-label={`${copyLabel} · ${job.id}`}
+                aria-label={copyName}
                 onPointerEnter={() => { setHoveredAction('copy') }}
                 onPointerLeave={() => { setHoveredAction(undefined) }}
                 onClick={onCopy}

@@ -24,6 +24,7 @@ export function terminalBlockLabels(t: TranslateNS<'conversation'>): TerminalBlo
     running: t('terminal.running'),
     failed: t('terminal.failed'),
     done: t('terminal.done'),
+    movedToBackground: t('terminal.movedToBackground'),
     copy: t('copy'),
     copied: t('copied'),
     noOutput: t('terminal.noOutput'),
@@ -44,7 +45,7 @@ export interface TerminalCardModel {
    * The locale-neutral props {@link TerminalBlock} draws. The render site adds
    * `command` after resolving {@link copy} through its locale seat.
    */
-  card: Pick<TerminalBlockProps, 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background'>
+  card: Pick<TerminalBlockProps, 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background' | 'movedToBackground'>
   /**
    * Verbatim Tool data or semantic `terminal_send` data. Product copy stays
    * unresolved until a render site supplies its locale seat.
@@ -59,7 +60,7 @@ export interface TerminalCardModel {
 }
 
 interface LocalizedTerminalCardModel {
-  readonly card: Pick<TerminalBlockProps, 'command' | 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background'>
+  readonly card: Pick<TerminalBlockProps, 'command' | 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background' | 'movedToBackground'>
   readonly description: string | undefined
   readonly backgroundJobReceipt: string | undefined
 }
@@ -105,8 +106,8 @@ export function localizeTerminalCardModel(
  * @returns whether the card's exit status is a failure.
  */
 export function terminalFailed(model: TerminalCardModel): boolean {
-  const { exitCode, signal, running } = model.card
-  return running !== true && ((exitCode !== undefined && exitCode !== 0) || signal !== undefined)
+  const { exitCode, signal, running, movedToBackground } = model.card
+  return running !== true && movedToBackground !== true && ((exitCode !== undefined && exitCode !== 0) || signal !== undefined)
 }
 
 /**
@@ -204,6 +205,8 @@ interface ShellCall {
   command: string
   description: string | undefined
   workdir: string | undefined
+  /** Requested foreground wait, when the call set one. */
+  timeoutMs: number | undefined
   persistent: boolean
   background: boolean
 }
@@ -222,7 +225,7 @@ function shellCall(name: string, args: Record<string, unknown>): ShellCall | nul
     // Standard dsh-tool-bash and dsh-tool-pwsh schemas require `description`;
     // persistent shell providers omit it. Their parameter roots stay open, so
     // unrelated fields do not change their running-card behavior.
-    return { kind: 'shell', command, description: undefined, workdir: undefined, persistent: true, background: false }
+    return { kind: 'shell', command, description: undefined, workdir: undefined, timeoutMs: undefined, persistent: true, background: false }
   }
   if (typeof description !== 'string' || description.trim() === '') return null
   return {
@@ -230,6 +233,7 @@ function shellCall(name: string, args: Record<string, unknown>): ShellCall | nul
     command,
     description,
     workdir,
+    timeoutMs: typeof timeoutMs === 'number' ? timeoutMs : undefined,
     persistent: false,
     background: background === true,
   }
@@ -378,7 +382,13 @@ export function terminalCardModel(
   }
   const output = singleResultText(block)
   if (output === undefined) return null
-  const promoted = call.kind === 'shell' ? parsePromotedBackgroundJob(output) : undefined
+  const marker = call.kind === 'shell' ? parsePromotedBackgroundJob(output) : undefined
+  // A foreground command can print a marker-shaped last line itself; when the
+  // call set its own wait, the Host's marker reports exactly that wait.
+  const promoted = marker !== undefined && call.kind === 'shell'
+    && (call.timeoutMs === undefined || call.timeoutMs === marker.timeoutMs)
+    ? marker
+    : undefined
   const status = call.kind === 'terminal-send' ? { output } : parseExitStatus(output)
   return {
     copy,
@@ -388,7 +398,8 @@ export function terminalCardModel(
       output: status.output,
       exitCode: promoted === undefined ? status.exitCode : undefined,
       signal: status.signal,
-      running: promoted !== undefined,
+      running: false,
+      ...(promoted === undefined ? {} : { movedToBackground: true }),
     },
   }
 }

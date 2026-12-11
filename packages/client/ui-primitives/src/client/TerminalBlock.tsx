@@ -30,6 +30,12 @@ export interface TerminalBlockLabels {
   failed: string
   /** Run-state text for a clean settle. */
   done: string
+  /**
+   * Run-state text for a foreground command the Host moved to a background job
+   * when its wait expired. Optional so surfaces that never show such a card
+   * need not supply it; the running text is the fallback.
+   */
+  movedToBackground?: string | undefined
   /** Copy-button idle label. */
   copy: string
   /** Copy-button label during the post-copy confirmation window. */
@@ -70,6 +76,13 @@ export interface TerminalBlockProps {
    * or output. An explicit `copyText` override remains available.
    */
   background?: boolean | undefined
+  /**
+   * The foreground wait expired and the Host moved the command to a background
+   * job (default false). The recorded output is a final snapshot, so the card
+   * shows a neutral static state instead of a live running one, keeps its body
+   * and copy control, and claims no exit status.
+   */
+  movedToBackground?: boolean | undefined
   /** Height cap in output lines before the middle collapses (default {@link DEFAULT_TERMINAL_MAX_LINES}); Infinity disables the cap. */
   maxLines?: number | undefined
   /**
@@ -147,8 +160,10 @@ function runState(
   exitCode: number | null | undefined,
   signal: string | undefined,
   labels: TerminalBlockLabels,
+  movedToBackground = false,
 ): { state: StateDotState; label: string } {
   if (running) return { state: 'ongoing', label: labels.running }
+  if (movedToBackground) return { state: 'idle', label: labels.movedToBackground ?? labels.running }
   if (statusText(exitCode, signal, labels) !== undefined) return { state: 'error', label: labels.failed }
   return { state: 'done', label: labels.done }
 }
@@ -179,6 +194,7 @@ export function TerminalBlock({
   signal,
   running = false,
   background = false,
+  movedToBackground = false,
   maxLines = DEFAULT_TERMINAL_MAX_LINES,
   copyText,
   runStateDot = true,
@@ -208,8 +224,8 @@ export function TerminalBlock({
 
   const onToggle = useCallback(() => { setExpanded(value => !value) }, [])
 
-  const status = background ? undefined : statusText(exitCode, signal, copy)
-  const state = runState(running, exitCode, signal, copy)
+  const status = background || movedToBackground ? undefined : statusText(exitCode, signal, copy)
+  const state = runState(running, exitCode, signal, copy, movedToBackground)
   const showState = runStateDot && (!background || running)
   // A multi-line command gets one prompt row per line, so a two-command shell
   // snippet reads as the two commands it is instead of collapsing into one

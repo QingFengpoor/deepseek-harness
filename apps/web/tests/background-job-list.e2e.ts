@@ -16,7 +16,7 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { foldControlLayout, newEnglishPage, saveFailureShot, sessionPanelToggle, showSessionPanel } from './support.ts'
+import { foldControlLayout, newEnglishPage, saveEvidenceShot, saveFailureShot, sessionPanelToggle, showSessionPanel } from './support.ts'
 
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/background-job-list', import.meta.url))
@@ -111,14 +111,14 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     await expect.poll(() => row.textContent()).toContain(COMMAND)
     await row.locator('[data-job-label]').hover()
     await page.getByText(`Job ID ${jobId}`, { exact: true }).waitFor()
-    await saveFailureShot(page, 'job-id-panel-evidence')
+    await saveEvidenceShot(page, 'job-id-panel-evidence')
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     const copyId = list.getByRole('button', { name: `Copy job ID · ${jobId}`, exact: true })
     const expandOutput = row.getByRole('button', { name: `Show live output of ${COMMAND}`, exact: true })
     await expandOutput.focus()
     await page.keyboard.press('Tab')
     expect(await copyId.evaluate(element => element === document.activeElement)).toBe(true)
-    await page.getByRole('tooltip').getByText(`Copy job ID ${jobId}`, { exact: true }).waitFor()
+    await page.getByRole('tooltip').getByText(`Copy job ID · ${jobId}`, { exact: true }).waitFor()
     await copyId.click()
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
     expect(await expandOutput.getAttribute('aria-expanded')).toBe('false')
@@ -158,8 +158,19 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     expect(scaffold.ctx.jobs.get(jobId, agent.id).status).toBe('killed')
 
     await page.evaluate(() => navigator.clipboard.writeText(''))
+    // Record every label the button takes from before the press, so a short
+    // confirmation cannot slip between two polls.
+    await copyId.evaluate((element) => {
+      const seen: string[] = []
+      ;(window as unknown as { __copyLabels: string[] }).__copyLabels = seen
+      new MutationObserver(() => { seen.push(element.getAttribute('aria-label') ?? '') })
+        .observe(element, { attributes: true, attributeFilter: ['aria-label'] })
+    })
     await copyId.press('Enter')
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
+    // The confirmation must have appeared before the reset wait counts, so a capture cannot land inside it.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __copyLabels: string[] }).__copyLabels), { timeout: 3000 })
+      .toContain(`Job ID copied · ${jobId}`)
     await expect.poll(() => copyId.getAttribute('aria-label'), { timeout: 3000 }).toBe(`Copy job ID · ${jobId}`)
     const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
     await compareOrRefreshGolden(SETTLED_EXPECTED, settled, MODE)

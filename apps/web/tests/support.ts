@@ -445,12 +445,21 @@ export async function writeComposerDraft(
 /** Failure evidence goes to the gitignored .artifacts/ (repo convention). */
 export async function saveFailureShot(page: Page, name: string): Promise<void> {
   const dir = fileURLToPath(new URL('../../../.artifacts', import.meta.url))
-  mkdirSync(dir, { recursive: true })
   try {
+    mkdirSync(dir, { recursive: true })
     await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true })
   } catch (_screenshotFailed) {
     // Screenshot evidence is optional: a dead page/browser at failure time must not mask the real assertion error.
   }
+}
+
+/**
+ * Acceptance evidence from a passing test, written only when DSH_E2E_EVIDENCE=1
+ * so ordinary runs leave no files behind and read-only checkouts still pass.
+ */
+export async function saveEvidenceShot(page: Page, name: string): Promise<void> {
+  if (process.env.DSH_E2E_EVIDENCE !== '1') return
+  await saveFailureShot(page, name)
 }
 
 /**

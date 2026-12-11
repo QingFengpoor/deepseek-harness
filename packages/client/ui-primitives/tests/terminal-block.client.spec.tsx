@@ -296,6 +296,15 @@ describe('TerminalBlock run-state dot', () => {
     expect(runStateOf(view.container)).toEqual({ state: 'error', label: '失败' })
   })
 
+  it('shows a neutral static state for a command moved to the background, with its body and copy control', () => {
+    const view = render(<TerminalBlock command="sleep 9" output="partial" exitCode={1} movedToBackground />)
+    expect(runStateOf(view.container)).toEqual({ state: 'idle', label: '已转后台' })
+    expect(view.container.querySelector('[data-running]')).toBeNull()
+    expect(view.container.querySelector('[data-terminal-output]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '复制' })).toBeTruthy()
+    expect(screen.queryByText(/退出码/u)).toBeNull()
+  })
+
   // The dot precedes the prompt label, which is what makes it read as the
   // state OF this command rather than of the card's chrome.
   it('places the dot ahead of the prompt label and the command', () => {

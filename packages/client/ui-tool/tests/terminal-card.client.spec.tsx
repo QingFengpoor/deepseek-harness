@@ -383,12 +383,26 @@ describe('terminalCardModel', () => {
     }))!
     expect(model.backgroundJobId).toBe('bash-0000000000000002')
     expect(model.card.output).toBe(output)
-    expect(model.card.running).toBe(true)
+    expect(model.card.running).toBe(false)
+    expect(model.card.movedToBackground).toBe(true)
     expect(model.card.exitCode).toBeUndefined()
+    expect(terminalFailed(model)).toBe(false)
     expect(localizeTerminalCardModel(model, enT).backgroundJobReceipt)
       .toBe('Still running in the background after waiting 100 ms. Job ID bash-0000000000000002')
     expect(localizeTerminalCardModel(model, t).backgroundJobReceipt)
-      .toBe('等待超过 100 毫秒，任务仍在后台运行。编号 bash-0000000000000002')
+      .toBe('等待 100 毫秒后仍在后台运行。编号 bash-0000000000000002')
+    const matching = terminalCardModel(settled({
+      call: { name, argsRaw: shellArgs({ run_in_background: false, timeoutMs: 100 }) },
+      content: [{ type: 'text', text: output }],
+    }))!
+    expect(matching.backgroundJobId).toBe('bash-0000000000000002')
+    const mismatched = terminalCardModel(settled({
+      call: { name, argsRaw: shellArgs({ run_in_background: false, timeoutMs: 5000 }) },
+      content: [{ type: 'text', text: output }],
+    }))!
+    expect(mismatched.backgroundJobId).toBeUndefined()
+    expect(mismatched.card.movedToBackground).toBeUndefined()
+    expect(mismatched.card.output).toBe(output)
     const malformedMarker = `${lines.join('\n')}\n[still running after 100ms; moved to background job bash-fake]`
     const ordinary = terminalCardModel(settled({
       call: { name, argsRaw: shellArgs({ run_in_background: false }) },
