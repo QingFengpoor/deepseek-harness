@@ -364,10 +364,10 @@ describe('terminalCardModel', () => {
         }
         const ordinary = terminalCardModel(settled({
           call: { name, argsRaw: shellArgs({ run_in_background: false }) },
-          content: [{ type: 'text', text: 'started background job bash-abc' }],
+          content: [{ type: 'text', text: 'started background job bash-0123456789abcdef' }],
         }))!
         expect(ordinary.backgroundJobId).toBeUndefined()
-        expect(ordinary.card).toMatchObject({ output: 'started background job bash-abc', running: false })
+        expect(ordinary.card).toMatchObject({ output: 'started background job bash-0123456789abcdef', running: false })
         expect(terminalCardModel({ ...block, isError: true })).toBeNull()
         expect(block.content).toBe(content)
       }
