@@ -116,7 +116,7 @@
   flex-direction: column;
 }
 
-.backgroundReceipt {
+.backgroundJobReceipt {
   margin: 0 4px 4px;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-markdown-code-block-small);

@@ -434,6 +434,7 @@ export const zh = {
   'terminal.expandRest': '… 其余 {n} 行',
   'terminal.sendInput': '（发送输入）',
   'terminal.session': '终端 {sessionId}',
+  'terminal.backgroundJob': '后台任务编号 {jobId}',
 } satisfies Record<string, string>
 
 /** The conversation namespace key union. */
@@ -868,6 +869,7 @@ export const en = {
   // aligned with these English values.
   'terminal.sendInput': '(send input)',
   'terminal.session': 'Terminal {sessionId}',
+  'terminal.backgroundJob': 'Background job ID {jobId}',
 } satisfies Record<ConversationKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -1297,6 +1299,7 @@ export const ja = {
   'terminal.expandRest': '… 残り{n}行',
   'terminal.sendInput': '(入力を送信)',
   'terminal.session': 'ターミナル {sessionId}',
+  'terminal.backgroundJob': 'バックグラウンドジョブ ID {jobId}',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -1723,6 +1726,7 @@ export const es = {
   // aligned with these English values.
   'terminal.sendInput': '(enviar entrada)',
   'terminal.session': 'Terminal {sessionId}',
+  'terminal.backgroundJob': 'ID del trabajo en segundo plano {jobId}',
   'tool.title.viewSchedule': 'Ver tarea de automatización',
   'tool.title.editSchedule': 'Editar tarea de automatización',
   'detail.schedule.active': 'Habilitado',
@@ -2154,6 +2158,7 @@ export const fr = {
   // aligned with these English values.
   'terminal.sendInput': '(envoyer une entrée)',
   'terminal.session': 'Borne {sessionId}',
+  'terminal.backgroundJob': 'ID de la tâche en arrière-plan {jobId}',
   'tool.title.viewSchedule': 'Voir la tâche d\'automatisation',
   'tool.title.editSchedule': 'Modifier la tâche d\'automatisation',
   'detail.schedule.active': 'Activé',
@@ -2585,6 +2590,7 @@ export const de = {
   // aligned with these English values.
   'terminal.sendInput': '(Eingabe senden)',
   'terminal.session': 'Terminal {sessionId}',
+  'terminal.backgroundJob': 'Hintergrundjob-ID {jobId}',
   'tool.title.viewSchedule': 'Automatisierungsaufgabe anzeigen',
   'tool.title.editSchedule': 'Automatisierungsaufgabe bearbeiten',
   'detail.schedule.active': 'Aktiviert',
@@ -3016,6 +3022,7 @@ export const ru = {
   // aligned with these English values.
   'terminal.sendInput': '(отправить ввод)',
   'terminal.session': 'Терминал {sessionId}',
+  'terminal.backgroundJob': 'ID фонового задания {jobId}',
   'tool.title.viewSchedule': 'Посмотреть задачу автоматизации',
   'tool.title.editSchedule': 'Изменить задачу автоматизации',
   'detail.schedule.active': 'Включено',
@@ -3447,6 +3454,7 @@ export const pt = {
   // aligned with these English values.
   'terminal.sendInput': '(enviar entrada)',
   'terminal.session': 'Terminal {sessionId}',
+  'terminal.backgroundJob': 'ID do trabalho em segundo plano {jobId}',
   'tool.title.viewSchedule': 'Ver tarefa de automação',
   'tool.title.editSchedule': 'Editar tarefa de automação',
   'detail.schedule.active': 'Habilitado',

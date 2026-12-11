@@ -52,11 +52,14 @@ export interface TerminalCardModel {
   copy:
     | { readonly kind: 'shell'; readonly command: string; readonly description: string | undefined }
     | { readonly kind: 'terminal-send'; readonly text: string; readonly sessionId: string }
+  /** Host-issued identifier returned when the shell job starts or is promoted. */
+  backgroundJobId?: string | undefined
 }
 
 interface LocalizedTerminalCardModel {
   readonly card: Pick<TerminalBlockProps, 'command' | 'cwd' | 'output' | 'exitCode' | 'signal' | 'running' | 'background'>
   readonly description: string | undefined
+  readonly backgroundJobReceipt: string | undefined
 }
 
 /**
@@ -74,6 +77,9 @@ export function localizeTerminalCardModel(
     return {
       card: { command: model.copy.command, ...model.card },
       description: model.copy.description,
+      backgroundJobReceipt: model.backgroundJobId === undefined
+        ? undefined
+        : t('terminal.backgroundJob', { jobId: model.backgroundJobId }),
     }
   }
   return {
@@ -82,6 +88,7 @@ export function localizeTerminalCardModel(
       ...model.card,
     },
     description: t('terminal.session', { sessionId: model.copy.sessionId }),
+    backgroundJobReceipt: undefined,
   }
 }
 
@@ -298,6 +305,17 @@ function parseExitStatus(text: string): { output: string; exitCode?: number | nu
   return { output: text, exitCode: 0 }
 }
 
+/** Extract only host-issued job identifiers from the terminal result markers. */
+function parseBackgroundJobReceipt(text: string): { output: string; jobId: string } | undefined {
+  const promoted = /(?:^|\n)\[still running after [^\]\n]+; moved to background job ([^\s\]]+)\]$/.exec(text)
+  if (promoted?.[1] !== undefined) {
+    return { output: text.slice(0, promoted.index).replace(/\n$/, ''), jobId: promoted[1] }
+  }
+  const started = /^started background job ([^\s]+)$/.exec(text)
+  if (started?.[1] !== undefined) return { output: '', jobId: started[1] }
+  return undefined
+}
+
 /**
  * Derive terminal props for supported shell and terminal-send calls, including
  * nested PTC dispatch calls. Standard shell results parse their final status
@@ -342,13 +360,22 @@ export function terminalCardModel(
   }
   if (block.isError || (call.kind === 'shell' && call.persistent) || isSpilledShellCall(block)) return null
   if (call.kind === 'shell' && call.background) {
-    return { copy, card: { cwd, running: false, background: call.background } }
+    const result = singleResultText(block)
+    const receipt = result === undefined ? undefined : parseBackgroundJobReceipt(result)
+    return {
+      copy,
+      card: { cwd, running: false, background: call.background },
+      ...(receipt === undefined ? {} : { backgroundJobId: receipt.jobId }),
+    }
   }
   const output = singleResultText(block)
   if (output === undefined) return null
-  const status = call.kind === 'terminal-send' ? { output } : parseExitStatus(output)
+  const receipt = call.kind === 'shell' ? parseBackgroundJobReceipt(output) : undefined
+  const resultText = receipt?.output ?? output
+  const status = call.kind === 'terminal-send' ? { output: resultText } : parseExitStatus(resultText)
   return {
     copy,
+    ...(receipt === undefined ? {} : { backgroundJobId: receipt.jobId }),
     card: {
       cwd,
       output: status.output,

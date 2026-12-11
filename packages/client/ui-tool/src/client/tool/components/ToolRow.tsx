@@ -340,12 +340,17 @@ export const ToolRow = memo(function ToolRow({
         ? <AskQuestionCard card={askQuestionBody} />
         : terminalBody !== null
           ? (
-            <TerminalBlock
-              {...terminalBody.card}
-              maxLines={Infinity}
-              labels={terminalLabels}
-              className={css.terminalBody}
-            />
+            <>
+              <TerminalBlock
+                {...terminalBody.card}
+                maxLines={Infinity}
+                labels={terminalLabels}
+                className={css.terminalBody}
+              />
+              {terminalBody.backgroundJobReceipt !== undefined
+                ? <code className={css.backgroundJobReceipt}>{terminalBody.backgroundJobReceipt}</code>
+                : null}
+            </>
           )
           : diffBody !== null
             ? (

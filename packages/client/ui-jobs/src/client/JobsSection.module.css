@@ -171,9 +171,9 @@ button.row:focus-visible {
   transform: rotate(180deg);
 }
 
-/* Keep the action buttons above the row's expansion target. */
-.stop,
-.copyId {
+/* Two-press kill: a plain glyph like the row's other trailing icons, with a 24px
+   target that overhangs the 20px line, so a running row keeps its 28px. */
+.stop {
   position: relative;
   z-index: 1;
   display: inline-flex;
@@ -195,6 +195,25 @@ button.row:focus-visible {
 .copyId:focus-visible {
   outline-offset: -2px;
   color: var(--dsw-alias-label-primary);
+}
+
+.copyId {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  margin: -2px -2px -2px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
 }
 
 .stop:focus-visible {

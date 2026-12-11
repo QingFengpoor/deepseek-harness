@@ -178,6 +178,14 @@
   flex-direction: column;
 }
 
+.backgroundJobReceipt {
+  margin: 0 4px 4px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-markdown-code-block-small);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .detailsBodyWrap {
   position: relative;
 }

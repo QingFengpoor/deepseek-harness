@@ -117,7 +117,6 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     await copyId.click()
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
     expect(await expandOutput.getAttribute('aria-expanded')).toBe('false')
-    await page.getByRole('button', { name: `Job ID copied · ${jobId}`, exact: true }).waitFor({ state: 'hidden' })
     expect(await section.getByRole('heading', { name: 'Background jobs', level: 2 }).isVisible()).toBe(true)
     expect(await row.locator('[data-state="ongoing"]').count()).toBe(1)
     // The open panel lists the job, so the toggle keeps its glyph and its plain name.
@@ -156,7 +155,6 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     await page.evaluate(() => navigator.clipboard.writeText(''))
     await copyId.press('Enter')
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
-    await page.getByRole('button', { name: `Job ID copied · ${jobId}`, exact: true }).waitFor({ state: 'hidden' })
     const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
     await compareOrRefreshGolden(SETTLED_EXPECTED, settled, MODE)
     expect(tripwire.pageErrors).toEqual([])
@@ -341,7 +339,6 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
       await page.getByText(`Job ID ${jobId}`, { exact: true }).waitFor({ timeout: 5000 })
       await copy.press('Enter')
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
-      await page.getByRole('button', { name: `Job ID copied · ${jobId}`, exact: true }).waitFor({ state: 'hidden' })
     }
 
     const jobId = ids[0]!
@@ -366,6 +363,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
       await row.locator('[data-job-label]').hover()
       await page.getByText(`Job ID ${jobId}`, { exact: true }).waitFor({ timeout: 5000 })
       expect(await copy.isVisible()).toBe(true)
+      expect(await copy.getAttribute('aria-label')).toBe(`Copy job ID · ${jobId}`)
       expect(await row.getByText('copy check', { exact: true }).isVisible()).toBe(true)
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ids[1])
     } finally {

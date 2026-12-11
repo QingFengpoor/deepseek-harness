@@ -22,12 +22,15 @@ describe('JobsSection.module.css', () => {
     expect(rule('.chevronOpen')).toMatch(/transform:\s*rotate\(180deg\)/)
   })
 
-  it('keeps a job on one 28px line, with the stop target overhanging it', () => {
+  it('keeps a job on one 28px line, with its action targets overhanging it', () => {
     expect(rule('.rowLine')).toMatch(/min-height:\s*28px/)
     expect(rule('.rowLine')).toMatch(/padding:\s*4px 6px/)
     expect(rule('.label')).toMatch(/line-height:\s*20px/)
     expect(rule('.stop')).toMatch(/height:\s*24px/)
     expect(rule('.stop')).toMatch(/margin:\s*-2px -4px/)
+    expect(rule('.copyId')).toMatch(/min-width:\s*24px/)
+    expect(rule('.copyId')).toMatch(/height:\s*24px/)
+    expect(rule('.copyId')).toMatch(/margin:\s*-2px -2px -2px -4px/)
   })
 
   it('keeps the 28px line while the stop control is armed, its pill filling the row padding', () => {

@@ -255,7 +255,7 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
                 </button>
               )
               : <span className={css.row}>{body}</span>}
-            <Tooltip label={copyLabel} side="bottom" align="end" delayMs={500} portal>
+            <Tooltip label={idLabel} side="bottom" align="end" delayMs={500} portal>
               <button
                 type="button"
                 className={css.copyId}

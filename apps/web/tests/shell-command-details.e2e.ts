@@ -18,7 +18,7 @@ const OUTPUT = 'started background job bash-1'
 const LONG_ARGS = { ...ARGS, command: `${COMMAND} --token=${'x'.repeat(1024)}` }
 
 /** A settled shell call rendered from durable arguments and its original result. */
-async function shellFixture(arguments_: typeof ARGS, output: string): Promise<string> {
+async function shellFixture(arguments_: typeof ARGS, output: string, toolName = 'bash'): Promise<string> {
   await using fixture = await openSyntheticSession('shell-command-details-source')
   const { session } = fixture
   const callId = brandString<ToolCallId>('shell-command-details-background')
@@ -33,11 +33,11 @@ async function shellFixture(arguments_: typeof ARGS, output: string): Promise<st
   session.append('assistant/message', {
     stream: [], turn: 1, step: 1,
     message: createAssistantMessage({
-      content: [{ type: 'tool-call', id: callId, name: 'bash', arguments: args }],
+      content: [{ type: 'tool-call', id: callId, name: toolName, arguments: args }],
       source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
     }),
   }, { surfaceOp: 'append' })
-  const call = session.append('tool/call', { turn: 1, step: 1, callId, name: 'bash', arguments: args })
+  const call = session.append('tool/call', { turn: 1, step: 1, callId, name: toolName, arguments: args })
   session.append('tool/result', {
     turn: 1, step: 1,
     message: createToolResultMessage({ callId, content: [{ type: 'text', text: output }], isError: false }),
@@ -62,6 +62,8 @@ async function shellFixture(arguments_: typeof ARGS, output: string): Promise<st
 
 it.each([
   { name: 'background', args: ARGS, output: OUTPUT },
+  { name: 'pwsh-background', args: ARGS, output: 'started background job pwsh-1', toolName: 'pwsh' },
+  { name: 'pwsh-background', args: ARGS, output: 'started background job pwsh-1', toolName: 'pwsh' },
   { name: 'background-long-token', args: LONG_ARGS, output: OUTPUT },
   {
     name: 'foreground-multiline',
@@ -71,12 +73,18 @@ it.each([
   {
     name: 'promoted-multiline',
     args: { ...LONG_ARGS, command: `${LONG_ARGS.command}\necho done\n`, run_in_background: false },
-    output: 'done\n[still running after 100ms; moved to background job bash-2]',
+    output: `${Array.from({ length: 20 }, (_, index) => `output line ${index}`).join('\n')}\n[still running after 100ms; moved to background job bash-2]`,
   },
-])('expands $name to wrapped commands and the recorded result', async ({ name, args, output }) => {
+  {
+    name: 'pwsh-promoted-multiline',
+    args: { ...LONG_ARGS, command: `${LONG_ARGS.command}\necho done\n`, run_in_background: false },
+    output: `${Array.from({ length: 20 }, (_, index) => `output line ${index}`).join('\n')}\n[still running after 100ms; moved to background job pwsh-2]`,
+    toolName: 'pwsh',
+  },
+])('expands $name to wrapped commands and the recorded result', async ({ name, args, output, toolName = 'bash' }) => {
   const scaffold = await launchWebScaffold({})
   try {
-    const id = await seedSession(scaffold, await shellFixture(args, output), 'shell-command-details-browser')
+    const id = await seedSession(scaffold, await shellFixture(args, output, toolName), 'shell-command-details-browser')
     const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
     await workspace.attachSession(id)
     const browser = await chromium.launch()
@@ -87,7 +95,9 @@ it.each([
         localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId }))
       }, id)
       await page.goto(scaffold.authenticatedUrl)
-      const card = page.locator('[data-sample="bash"]').first()
+      const card = toolName === 'bash'
+        ? page.locator('[data-sample="bash"]').first()
+        : page.locator(`[data-tool="${toolName}"]`).first()
       const row = card.locator('[data-disclosure-row]')
       await expandOwningTurnProcess(page, row)
       await row.waitFor()
@@ -103,16 +113,20 @@ it.each([
       if (background) {
         expect(await commands.allTextContents()).toEqual([args.command])
         expect(await card.locator('[data-terminal]').count()).toBe(1)
-        expect(await card.getByText(OUTPUT, { exact: true }).isVisible()).toBe(true)
+        const jobId = toolName === 'pwsh' ? 'pwsh-1' : 'bash-1'
+        expect(await card.getByText(`Background job ID ${jobId}`, { exact: true }).isVisible()).toBe(true)
         expect(await card.locator('[data-terminal][data-body], [data-terminal][data-running], [data-terminal] [data-state]').count()).toBe(0)
         expect(await card.getByRole('button', { name: 'Copy', exact: true }).count()).toBe(0)
       } else {
         expect(await commands.allTextContents()).toEqual([selectableText, 'echo done'])
         expect(await card.locator('[data-terminal]').count()).toBe(1)
-        expect(await card.getByText('done', { exact: true }).count()).toBe(1)
-        if (name === 'promoted-multiline') {
-          expect(await card.getByText('[still running after 100ms; moved to background job bash-2]', { exact: true }).isVisible()).toBe(true)
-        }
+        if (name.includes('promoted')) {
+          const jobId = toolName === 'pwsh' ? 'pwsh-2' : 'bash-2'
+          const receipt = card.getByText(`Background job ID ${jobId}`, { exact: true })
+          expect(await receipt.isVisible()).toBe(true)
+          expect(await receipt.evaluate(element => element.closest('[data-terminal-output]'))).toBeNull()
+          expect(await card.locator('[data-terminal-output]').evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+        } else expect(await card.getByText('done', { exact: true }).count()).toBe(1)
       }
       expect(await card.getByRole('button', { name: 'Inspect', exact: true }).count()).toBe(1)
       for (const colorScheme of ['light', 'dark'] as const) {
@@ -123,7 +137,7 @@ it.each([
           if (!background && width === '380px') await expectFirstLineTerminalState(card.locator('[data-terminal]'), 'done')
           await expectWrappedCommandText(page, input, selectableText, inputSection)
           expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-          if (name !== 'background') {
+          if (args.command.includes('--token=')) {
             expect(await inputSection.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
             await inputSection.evaluate((element) => { element.scrollTop = 0 })
             await row.focus()
