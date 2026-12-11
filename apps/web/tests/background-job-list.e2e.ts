@@ -111,9 +111,14 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     await expect.poll(() => row.textContent()).toContain(COMMAND)
     await row.locator('[data-job-label]').hover()
     await page.getByText(`Job ID ${jobId}`, { exact: true }).waitFor()
+    await saveFailureShot(page, 'job-id-panel-evidence')
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     const copyId = list.getByRole('button', { name: `Copy job ID · ${jobId}`, exact: true })
     const expandOutput = row.getByRole('button', { name: `Show live output of ${COMMAND}`, exact: true })
+    await expandOutput.focus()
+    await page.keyboard.press('Tab')
+    expect(await copyId.evaluate(element => element === document.activeElement)).toBe(true)
+    await page.getByRole('tooltip').getByText(`Copy job ID ${jobId}`, { exact: true }).waitFor()
     await copyId.click()
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
     expect(await expandOutput.getAttribute('aria-expanded')).toBe('false')
@@ -155,6 +160,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     await page.evaluate(() => navigator.clipboard.writeText(''))
     await copyId.press('Enter')
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
+    await expect.poll(() => copyId.getAttribute('aria-label'), { timeout: 3000 }).toBe(`Copy job ID · ${jobId}`)
     const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
     await compareOrRefreshGolden(SETTLED_EXPECTED, settled, MODE)
     expect(tripwire.pageErrors).toEqual([])
@@ -339,6 +345,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
       await page.getByText(`Job ID ${jobId}`, { exact: true }).waitFor({ timeout: 5000 })
       await copy.press('Enter')
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(jobId)
+      await expect.poll(() => copy.getAttribute('aria-label'), { timeout: 3000 }).toBe(`Copy job ID · ${jobId}`)
     }
 
     const jobId = ids[0]!

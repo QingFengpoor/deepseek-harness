@@ -9,12 +9,13 @@ import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   seedSession, watchConsole, webSnapshotMode,
 } from './scaffold.ts'
-import { expandOwningTurnProcess, newEnglishPage } from './support.ts'
+import { expandOwningTurnProcess, newEnglishPage, saveFailureShot } from './support.ts'
 import { expectFirstLineTerminalState, expectWrappedCommandText } from './terminal-command-browser.ts'
 
 const COMMAND = 'node ./scripts/start-worker.mjs --workspace=/tmp/diagnostics/long-workspace-name-for-background-command-details --log-level=debug --trace-tag=background-shell-full-command-selection --include=worker,lifecycle,transport,subscriptions --output=/tmp/diagnostics/background-worker.log'
 const ARGS = { command: COMMAND, description: 'Start the diagnostic worker', run_in_background: true }
-const OUTPUT = 'started background job bash-1'
+const OUTPUT = 'started background job bash-0123456789abcdef'
+const PWSH_OUTPUT = 'started background job pwsh-0123456789abcdef'
 const LONG_ARGS = { ...ARGS, command: `${COMMAND} --token=${'x'.repeat(1024)}` }
 
 /** A settled shell call rendered from durable arguments and its original result. */
@@ -62,8 +63,7 @@ async function shellFixture(arguments_: typeof ARGS, output: string, toolName = 
 
 it.each([
   { name: 'background', args: ARGS, output: OUTPUT },
-  { name: 'pwsh-background', args: ARGS, output: 'started background job pwsh-1', toolName: 'pwsh' },
-  { name: 'pwsh-background', args: ARGS, output: 'started background job pwsh-1', toolName: 'pwsh' },
+  { name: 'pwsh-background', args: ARGS, output: PWSH_OUTPUT, toolName: 'pwsh' },
   { name: 'background-long-token', args: LONG_ARGS, output: OUTPUT },
   {
     name: 'foreground-multiline',
@@ -73,12 +73,12 @@ it.each([
   {
     name: 'promoted-multiline',
     args: { ...LONG_ARGS, command: `${LONG_ARGS.command}\necho done\n`, run_in_background: false },
-    output: `${Array.from({ length: 20 }, (_, index) => `output line ${index}`).join('\n')}\n[still running after 100ms; moved to background job bash-2]`,
+    output: `${Array.from({ length: 20 }, (_, index) => `output line ${index}`).join('\n')}\n[still running after 100ms; moved to background job bash-0123456789abcdef]`,
   },
   {
     name: 'pwsh-promoted-multiline',
     args: { ...LONG_ARGS, command: `${LONG_ARGS.command}\necho done\n`, run_in_background: false },
-    output: `${Array.from({ length: 20 }, (_, index) => `output line ${index}`).join('\n')}\n[still running after 100ms; moved to background job pwsh-2]`,
+    output: `${Array.from({ length: 20 }, (_, index) => `output line ${index}`).join('\n')}\n[still running after 100ms; moved to background job pwsh-0123456789abcdef]`,
     toolName: 'pwsh',
   },
 ])('expands $name to wrapped commands and the recorded result', async ({ name, args, output, toolName = 'bash' }) => {
@@ -113,19 +113,22 @@ it.each([
       if (background) {
         expect(await commands.allTextContents()).toEqual([args.command])
         expect(await card.locator('[data-terminal]').count()).toBe(1)
-        const jobId = toolName === 'pwsh' ? 'pwsh-1' : 'bash-1'
+        const jobId = toolName === 'pwsh' ? PWSH_OUTPUT.slice('started background job '.length) : OUTPUT.slice('started background job '.length)
         expect(await card.getByText(`Background job ID ${jobId}`, { exact: true }).isVisible()).toBe(true)
+        if (name === 'background') await saveFailureShot(page, 'job-id-bash-evidence')
         expect(await card.locator('[data-terminal][data-body], [data-terminal][data-running], [data-terminal] [data-state]').count()).toBe(0)
         expect(await card.getByRole('button', { name: 'Copy', exact: true }).count()).toBe(0)
       } else {
         expect(await commands.allTextContents()).toEqual([selectableText, 'echo done'])
         expect(await card.locator('[data-terminal]').count()).toBe(1)
         if (name.includes('promoted')) {
-          const jobId = toolName === 'pwsh' ? 'pwsh-2' : 'bash-2'
-          const receipt = card.getByText(`Background job ID ${jobId}`, { exact: true })
+          const jobId = toolName === 'pwsh' ? 'pwsh-0123456789abcdef' : 'bash-0123456789abcdef'
+          const receipt = card.getByText(`Still running in the background after waiting 100 ms. Job ID ${jobId}`, { exact: true })
           expect(await receipt.isVisible()).toBe(true)
           expect(await receipt.evaluate(element => element.closest('[data-terminal-output]'))).toBeNull()
           expect(await card.locator('[data-terminal-output]').evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+          expect(await card.locator('[data-terminal-state-label]').textContent()).toBe('Running')
+          expect(await card.locator('[data-terminal-output]').textContent()).toContain(`[still running after 100ms; moved to background job ${jobId}]`)
         } else expect(await card.getByText('done', { exact: true }).count()).toBe(1)
       }
       expect(await card.getByRole('button', { name: 'Inspect', exact: true }).count()).toBe(1)
@@ -134,7 +137,9 @@ it.each([
         await expect.poll(() => page.locator('body').evaluate(element => element.hasAttribute('data-ds-dark-theme'))).toBe(colorScheme === 'dark')
         for (const width of ['', '380px', '']) {
           await card.evaluate((element, value) => { element.style.width = value }, width)
-          if (!background && width === '380px') await expectFirstLineTerminalState(card.locator('[data-terminal]'), 'done')
+          if (!background && !name.includes('promoted') && width === '380px') {
+            await expectFirstLineTerminalState(card.locator('[data-terminal]'), 'done')
+          }
           await expectWrappedCommandText(page, input, selectableText, inputSection)
           expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
           if (args.command.includes('--token=')) {
@@ -142,7 +147,9 @@ it.each([
             await inputSection.evaluate((element) => { element.scrollTop = 0 })
             await row.focus()
             await page.keyboard.press('Tab')
-            const focusTarget = background ? inputSection : card.getByRole('button', { name: 'Copy', exact: true })
+            const focusTarget = background || name.includes('promoted')
+              ? inputSection
+              : card.getByRole('button', { name: 'Copy', exact: true })
             expect(await focusTarget.evaluate(element => document.activeElement === element)).toBe(true)
             expect(await inputSection.evaluate(element => element.scrollTop)).toBe(0)
             for (const key of ['End', 'Home'] as const) {
@@ -234,14 +241,16 @@ it.each([
       const header = card.locator('[data-terminal-banner]')
       const mountedCard = await card.elementHandle()
       if (mountedCard === null) throw new Error('Running command card is not mounted')
+      const backgroundResult = name === 'bash' ? OUTPUT : PWSH_OUTPUT
       expect(await header.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
       expect(await card.getByRole('button', { name: 'Copy', exact: true }).count()).toBe(0)
-      for (const state of ['ongoing', 'done'] as const) {
+      const states = name.includes('promoted') ? ['ongoing'] as const : ['ongoing', 'done'] as const
+      for (const state of states) {
         if (state === 'done') {
           session.append('tool/result', {
             turn: 2, step: 1,
             message: createToolResultMessage({
-              callId, content: [{ type: 'text', text: background ? OUTPUT : 'status dot output\n[exit code: 0]' }], isError: false,
+              callId, content: [{ type: 'text', text: background ? backgroundResult : 'status dot output\n[exit code: 0]' }], isError: false,
             }),
           }, { surfaceOp: 'append', sourceEventSeqs: [call.seq] })
           session.append('step/end', { turn: 2, step: 1 })

@@ -343,22 +343,31 @@ describe('terminalCardModel', () => {
         copy: { kind: 'shell', command: 'ls -la', description: 'List files' },
         card: { cwd: '/requested', running: true, background: true, output: undefined, exitCode: undefined, signal: undefined },
       })
-      for (const content of [[], [{ type: 'text' as const, text: 'started background job bash-1' }]]) {
+      for (const content of [[], [{ type: 'text' as const, text: 'started background job bash-0000000000000001' }]]) {
         const block = settled({ call: { name, argsRaw }, ...parent, meta: { cwd: '/recorded' }, content })
         const model = terminalCardModel(block)!
         expect(model).toEqual({
           copy: { kind: 'shell', command: 'ls -la', description: 'List files' },
           card: { cwd: '/recorded', running: false, background: true },
-          ...(content.length === 0 ? {} : { backgroundJobId: 'bash-1' }),
+          ...(content.length === 0 ? {} : { backgroundJobId: 'bash-0000000000000001' }),
         })
         expect(terminalFailed(model)).toBe(false)
         expect(localizeTerminalCardModel(model, t).card).toEqual({
           command: 'ls -la', cwd: '/recorded', running: false, background: true,
         })
         expect(localizeTerminalCardModel(model, enT).backgroundJobReceipt)
-          .toBe(content.length === 0 ? undefined : 'Background job ID bash-1')
+          .toBe(content.length === 0 ? undefined : 'Background job ID bash-0000000000000001')
         expect(localizeTerminalCardModel(model, t).backgroundJobReceipt)
-          .toBe(content.length === 0 ? undefined : '后台任务编号 bash-1')
+          .toBe(content.length === 0 ? undefined : '后台任务编号 bash-0000000000000001')
+        if (content.length === 0) {
+          expect(terminalCardModel(settled({ call: { name, argsRaw }, content: [{ type: 'text', text: 'started background job bash-abc' }] }))).toBeNull()
+        }
+        const ordinary = terminalCardModel(settled({
+          call: { name, argsRaw: shellArgs({ run_in_background: false }) },
+          content: [{ type: 'text', text: 'started background job bash-abc' }],
+        }))!
+        expect(ordinary.backgroundJobId).toBeUndefined()
+        expect(ordinary.card).toMatchObject({ output: 'started background job bash-abc', running: false })
         expect(terminalCardModel({ ...block, isError: true })).toBeNull()
         expect(block.content).toBe(content)
       }
@@ -367,15 +376,27 @@ describe('terminalCardModel', () => {
 
   it.each(['bash', 'pwsh'])('extracts %s promoted IDs into a visible receipt outside the output scroll region', (name) => {
     const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`)
-    const output = `${lines.join('\n')}\n[still running after 100ms; moved to background job bash-promoted]`
+    const output = `${lines.join('\n')}\n[still running after 100ms; moved to background job bash-0000000000000002]`
     const model = terminalCardModel(settled({
       call: { name, argsRaw: shellArgs({ run_in_background: false }) },
       content: [{ type: 'text', text: output }],
     }))!
-    expect(model.backgroundJobId).toBe('bash-promoted')
-    expect(model.card.output).toBe(lines.join('\n'))
-    expect(localizeTerminalCardModel(model, enT).backgroundJobReceipt).toBe('Background job ID bash-promoted')
-    expect(localizeTerminalCardModel(model, t).backgroundJobReceipt).toBe('后台任务编号 bash-promoted')
+    expect(model.backgroundJobId).toBe('bash-0000000000000002')
+    expect(model.card.output).toBe(output)
+    expect(model.card.running).toBe(true)
+    expect(model.card.exitCode).toBeUndefined()
+    expect(localizeTerminalCardModel(model, enT).backgroundJobReceipt)
+      .toBe('Still running in the background after waiting 100 ms. Job ID bash-0000000000000002')
+    expect(localizeTerminalCardModel(model, t).backgroundJobReceipt)
+      .toBe('等待超过 100 毫秒，任务仍在后台运行。编号 bash-0000000000000002')
+    const malformedMarker = `${lines.join('\n')}\n[still running after 100ms; moved to background job bash-fake]`
+    const ordinary = terminalCardModel(settled({
+      call: { name, argsRaw: shellArgs({ run_in_background: false }) },
+      content: [{ type: 'text', text: malformedMarker }],
+    }))!
+    expect(ordinary.backgroundJobId).toBeUndefined()
+    expect(ordinary.card.output).toBe(malformedMarker)
+    expect(ordinary.card.running).toBe(false)
   })
 
   it('returns null for background terminal sends, errors, malformed args, unsupported tools, and non-text results', () => {
@@ -681,7 +702,7 @@ describe('BashRow terminal card', () => {
     expect(view.queryByText('无输出')).toBeNull()
     expect(view.queryByRole('button', { name: '复制' })).toBeNull()
 
-    const acknowledgement = 'started background job job-1'
+    const acknowledgement = 'started background job bash-0000000000000001'
     const result = settled({ call: { name, argsRaw }, ...parent, meta: { cwd: '/workspace/app' },
       content: [{ type: 'text', text: acknowledgement }] })
     view.rerender(renderRow(result))
@@ -692,7 +713,7 @@ describe('BashRow terminal card', () => {
     expect(view.queryByText('运行中')).toBeNull()
     expect(view.queryByText('已完成')).toBeNull()
     expect(view.queryByText('无输出')).toBeNull()
-    expect(view.getByText('后台任务编号 job-1').tagName).toBe('CODE')
+    expect(view.getByText('后台任务编号 bash-0000000000000001').tagName).toBe('CODE')
     expect(view.queryByRole('button', { name: '复制' })).toBeNull()
     expect(result.call?.argsRaw).toBe(argsRaw)
     expect(result.content).toEqual([{ type: 'text', text: acknowledgement }])
@@ -706,7 +727,7 @@ describe('BashRow terminal card', () => {
     else fireEvent.click(row)
     expect(row.getAttribute('aria-expanded')).toBe('true')
     expect(view.container.querySelector('[data-command-text]')?.textContent).toBe(command.split('\n')[0])
-    expect(view.getByText('后台任务编号 job-1').tagName).toBe('CODE')
+    expect(view.getByText('后台任务编号 bash-0000000000000001').tagName).toBe('CODE')
   })
 
   it.each([
@@ -766,11 +787,11 @@ describe('BashRow terminal card', () => {
   it('keeps malformed shell arguments collapsed even when background execution is requested', () => {
     const view = render(<BashRow {...rowProps(settled({
       call: { name: 'bash', argsRaw: JSON.stringify({ description: 'Wait', run_in_background: true }) },
-      content: [{ type: 'text', text: 'started background job job-1' }],
+      content: [{ type: 'text', text: 'started background job bash-0000000000000001' }],
     }))} />)
     expect(view.getByText('Wait')).toBeTruthy()
     expect(view.container.querySelector('[data-sample="bash"] [data-disclosure-row]')?.getAttribute('role')).toBeNull()
-    expect(view.queryByText('started background job job-1')).toBeNull()
+    expect(view.queryByText('started background job bash-0000000000000001')).toBeNull()
   })
 
   it('expands a generic execution error to its original args and full output', () => {

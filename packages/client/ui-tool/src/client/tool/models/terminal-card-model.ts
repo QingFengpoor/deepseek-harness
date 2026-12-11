@@ -54,6 +54,8 @@ export interface TerminalCardModel {
     | { readonly kind: 'terminal-send'; readonly text: string; readonly sessionId: string }
   /** Host-issued identifier returned when the shell job starts or is promoted. */
   backgroundJobId?: string | undefined
+  /** Present when a foreground wait expired and the shell job continues in the background. */
+  backgroundJobTimeoutMs?: number | undefined
 }
 
 interface LocalizedTerminalCardModel {
@@ -79,7 +81,9 @@ export function localizeTerminalCardModel(
       description: model.copy.description,
       backgroundJobReceipt: model.backgroundJobId === undefined
         ? undefined
-        : t('terminal.backgroundJob', { jobId: model.backgroundJobId }),
+        : model.backgroundJobTimeoutMs === undefined
+          ? t('terminal.backgroundJob', { jobId: model.backgroundJobId })
+          : t('terminal.backgroundJobPromoted', { jobId: model.backgroundJobId, timeoutMs: model.backgroundJobTimeoutMs }),
     }
   }
   return {
@@ -305,15 +309,18 @@ function parseExitStatus(text: string): { output: string; exitCode?: number | nu
   return { output: text, exitCode: 0 }
 }
 
-/** Extract only host-issued job identifiers from the terminal result markers. */
-function parseBackgroundJobReceipt(text: string): { output: string; jobId: string } | undefined {
-  const promoted = /(?:^|\n)\[still running after [^\]\n]+; moved to background job ([^\s\]]+)\]$/.exec(text)
-  if (promoted?.[1] !== undefined) {
-    return { output: text.slice(0, promoted.index).replace(/\n$/, ''), jobId: promoted[1] }
-  }
-  const started = /^started background job ([^\s]+)$/.exec(text)
-  if (started?.[1] !== undefined) return { output: '', jobId: started[1] }
+/** Parse only the exact acknowledgement emitted for an explicit background launch. */
+function parseBackgroundLaunchId(text: string): string | undefined {
+  const started = /^started background job ((?:bash|pwsh)-[0-9a-f]{16})$/.exec(text)
+  if (started?.[1] !== undefined) return started[1]
   return undefined
+}
+
+/** Parse the final marker emitted when a foreground wait is promoted to background work. */
+function parsePromotedBackgroundJob(text: string): { jobId: string; timeoutMs: number } | undefined {
+  const promoted = /(?:^|\n)\[still running after (\d+(?:\.\d+)?)ms; moved to background job ((?:bash|pwsh)-[0-9a-f]{16})\]$/.exec(text)
+  if (promoted?.[1] === undefined || promoted[2] === undefined) return undefined
+  return { timeoutMs: Number(promoted[1]), jobId: promoted[2] }
 }
 
 /**
@@ -361,27 +368,27 @@ export function terminalCardModel(
   if (block.isError || (call.kind === 'shell' && call.persistent) || isSpilledShellCall(block)) return null
   if (call.kind === 'shell' && call.background) {
     const result = singleResultText(block)
-    const receipt = result === undefined ? undefined : parseBackgroundJobReceipt(result)
+    const jobId = result === undefined ? undefined : parseBackgroundLaunchId(result)
+    if (result !== undefined && jobId === undefined) return null
     return {
       copy,
       card: { cwd, running: false, background: call.background },
-      ...(receipt === undefined ? {} : { backgroundJobId: receipt.jobId }),
+      ...(jobId === undefined ? {} : { backgroundJobId: jobId }),
     }
   }
   const output = singleResultText(block)
   if (output === undefined) return null
-  const receipt = call.kind === 'shell' ? parseBackgroundJobReceipt(output) : undefined
-  const resultText = receipt?.output ?? output
-  const status = call.kind === 'terminal-send' ? { output: resultText } : parseExitStatus(resultText)
+  const promoted = call.kind === 'shell' ? parsePromotedBackgroundJob(output) : undefined
+  const status = call.kind === 'terminal-send' ? { output } : parseExitStatus(output)
   return {
     copy,
-    ...(receipt === undefined ? {} : { backgroundJobId: receipt.jobId }),
+    ...(promoted === undefined ? {} : { backgroundJobId: promoted.jobId, backgroundJobTimeoutMs: promoted.timeoutMs }),
     card: {
       cwd,
       output: status.output,
-      exitCode: status.exitCode,
+      exitCode: promoted === undefined ? status.exitCode : undefined,
       signal: status.signal,
-      running: false,
+      running: promoted !== undefined,
     },
   }
 }

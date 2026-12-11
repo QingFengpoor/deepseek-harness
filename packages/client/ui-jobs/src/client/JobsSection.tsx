@@ -207,6 +207,7 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
   const [hoveredAction, setHoveredAction] = useState<'copy' | 'stop'>()
   const { copied, onCopy } = useClipboardCopy(job.id)
   const copyLabel = t(copied ? 'id.copied' : 'id.copy')
+  const copyTooltip = t(copied ? 'id.copiedTooltip' : 'id.copyTooltip', { id: job.id })
   const idLabel = t('id.label', { id: job.id })
   const toggle = useCallback((): void => { onToggleJob(job) }, [job, onToggleJob])
   const state = detail ?? status
@@ -255,7 +256,7 @@ function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlo
                 </button>
               )
               : <span className={css.row}>{body}</span>}
-            <Tooltip label={idLabel} side="bottom" align="end" delayMs={500} portal>
+            <Tooltip label={copyTooltip} side="bottom" align="end" delayMs={500} portal>
               <button
                 type="button"
                 className={css.copyId}

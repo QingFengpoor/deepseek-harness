@@ -1,4 +1,4 @@
 - button "Pwsh Start the diagnostic worker" [expanded]
 - text: {{workspace}} node ./scripts/start-worker.mjs --workspace=/tmp/diagnostics/long-workspace-name-for-background-command-details --log-level=debug --trace-tag=background-shell-full-command-selection --include=worker,lifecycle,transport,subscriptions --output=/tmp/diagnostics/background-worker.log
-- code: Background job ID pwsh-1
+- code: Background job ID pwsh-{{uuid}}
 - button "Inspect"
