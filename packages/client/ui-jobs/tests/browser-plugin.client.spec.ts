@@ -42,7 +42,7 @@ let killResult: { ok: boolean } = { ok: true }
 /** Boot the browser half over a real slot tree that declares the header list. */
 async function bench(): Promise<{ ctx: Context; fiber: ReturnType<Context['plugin']>; state: ReturnType<typeof createSnapshotStore<JobsSnapshot>> }> {
   const ctx = new Context()
-  const state = createSnapshotStore<JobsSnapshot>({ rows: {}, observed: {} })
+  const state = createSnapshotStore<JobsSnapshot>({ rows: {}, history: {}, observed: {} })
   await ctx.plugin(SlotRegistry).await()
   ctx.slots.register({
     name: 'root',
@@ -141,7 +141,7 @@ describe('ui-jobs browser half', () => {
     const renderIcon = iconEntry?.component as (() => object) | undefined
     expect(renderIcon?.()).toMatchObject({ type: IconLayersOutlineRegular, props: { size: 16 } })
     const job = (id: string, status: JobView['status']): JobView => runningJob({ id: id as JobView['id'], status })
-    state.set({ rows: { observed: [job('bash-1', 'running'), job('bash-2', 'stopping'), job('bash-3', 'completed'), job('bash-4', 'killed'), job('bash-5', 'failed')] }, observed: {} })
+    state.set({ rows: { observed: [job('bash-1', 'running'), job('bash-2', 'stopping'), job('bash-3', 'completed'), job('bash-4', 'killed'), job('bash-5', 'failed')] }, history: {}, observed: {} })
     const snapshot = source.observe(brandString<SessionId>('observed'))
     expect(watched).not.toContain('observed')
     const onChange = vi.fn()
@@ -159,7 +159,7 @@ describe('ui-jobs browser half', () => {
     // Repeated reads without store changes keep the cached snapshot reference.
     expect(snapshot.getSnapshot()).toBe(initial)
     // Each roster change notifies subscribers; a Session without rows reads as empty.
-    state.set({ rows: {}, observed: {} })
+    state.set({ rows: {}, history: {}, observed: {} })
     expect(onChange).toHaveBeenCalledTimes(1)
     const empty = snapshot.getSnapshot()
     expect(empty).toEqual([])
@@ -167,7 +167,7 @@ describe('ui-jobs browser half', () => {
     expect(unwatched).not.toContain('observed')
     release()
     expect(unwatched).toContain('observed')
-    state.set({ rows: { observed: [job('bash-1', 'running')] }, observed: {} })
+    state.set({ rows: { observed: [job('bash-1', 'running')] }, history: {}, observed: {} })
     expect(onChange).toHaveBeenCalledTimes(1)
     await fiber.dispose()
     expect(removed).toHaveBeenCalledOnce()
