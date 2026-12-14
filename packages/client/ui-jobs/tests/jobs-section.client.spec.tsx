@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSyncExternalStore } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import type { JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
+import type { HistoricalJobView, JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { JobsSection, type JobsSectionProps } from '../src/client/JobsSection.tsx'
 import { createJobsSectionStore } from '../src/client/jobs-store.ts'
@@ -96,8 +96,13 @@ function props(
   watchRows: JobsSectionProps['watchRows'] = () => () => {},
   store: SectionStore = createJobsSectionStore().create(),
   mayKill = true,
+  history: readonly HistoricalJobView[] = [],
 ): JobsSectionProps {
-  const jobsState: JobsSnapshot = { rows: jobs.length > 0 ? { [SESSION]: jobs } : {}, observed }
+  const jobsState: JobsSnapshot = {
+    rows: jobs.length > 0 ? { [SESSION]: jobs } : {},
+    history: history.length > 0 ? { [SESSION]: history } : {},
+    observed,
+  }
   function useJobs<T>(select: (value: JobsSnapshot) => T): T {
     return select(jobsState)
   }
@@ -127,6 +132,33 @@ describe('JobsSection visibility', () => {
 })
 
 describe('JobsSection rows', () => {
+  it('shows a persisted terminal job as a read-only row that can still copy its ID', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const observe = vi.fn(() => () => {})
+    const killJob = vi.fn(async () => true)
+    const historic: HistoricalJobView = {
+      id: 'bash-old' as JobView['id'],
+      kind: 'bash',
+      label: 'release build',
+      status: 'completed',
+      startedAt: 1_700_000_000_000,
+      finishedAt: 1_700_000_012_000,
+      detail: 'exit code: 0',
+    }
+    const view = render(<JobsSection {...props([job()], observe, {}, killJob, undefined, undefined, true, [historic])} />)
+    fireEvent.click(screen.getByRole('button', { name: '已结束 1' }))
+    const row = screen.getByText('release build').closest<HTMLElement>('[data-job-row]')!
+    expect(within(row).queryByRole('button', { name: /展开/u })).toBeNull()
+    expect(within(row).queryByRole('button', { name: /停止/u })).toBeNull()
+    expect(within(row).getByRole('button', { name: '复制任务编号 · bash-old' })).toBeDefined()
+    expect(view.container.querySelector('[data-terminal]')).toBeNull()
+    await act(async () => { fireEvent.click(within(row).getByRole('button', { name: '复制任务编号 · bash-old' })) })
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('bash-old')
+    expect(observe).not.toHaveBeenCalled()
+    expect(killJob).not.toHaveBeenCalled()
+  })
+
   it('copies the selected job ID when commands match, including a job without output', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
@@ -211,6 +243,32 @@ describe('JobsSection rows', () => {
     ])} />)
     expect(screen.getByText('pnpm run build')).toBeDefined()
     expect(screen.getByRole('button', { name: zh['section.settledCount'].replace('{count}', '1') }).getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('folds, opens, and clears persisted history together with live settled rows', () => {
+    const store = createJobsSectionStore().create()
+    const historic = (index: number): HistoricalJobView => ({
+      id: `bash-old-${String(index)}` as JobView['id'],
+      kind: 'bash',
+      label: `historic ${String(index)}`,
+      status: 'completed',
+      startedAt: 1_700_000_000_000 + index,
+      finishedAt: 1_700_000_500_000 + index,
+    })
+    const live = job({ label: 'live work' })
+    const historyRows = Array.from({ length: 7 }, (_, index) => historic(index))
+    const view = render(<JobsSection {...props([live], undefined, {}, undefined, undefined, store, true, historyRows)} />)
+    const toggle = (): HTMLElement => screen.getByRole('button', { name: /^已结束 7$/u })
+    // Live work folds the tail by default; the count includes persisted history.
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle())
+    expect(screen.getAllByText(/^historic /u)).toHaveLength(5)
+    fireEvent.click(screen.getByText('显示其余 2 个已结束'))
+    expect(screen.getAllByText(/^historic /u)).toHaveLength(7)
+    expect(view.container.querySelectorAll('[data-job-row]')).toHaveLength(8)
+    fireEvent.click(screen.getByRole('button', { name: zh['section.clear'] }))
+    expect(screen.queryByText(/^historic /u)).toBeNull()
+    expect(screen.getByText('live work')).toBeDefined()
   })
 
   it('clearing drops an expanded settled panel with its rows', () => {

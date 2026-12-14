@@ -205,7 +205,7 @@ export class ClientJobs extends Service implements IJobs {
     void (async () => {
       try {
         for await (const item of stream) {
-          this.model.rowsReplaced(sessionId, item.value.jobs)
+          this.model.rowsReplaced(sessionId, item.value.jobs, item.value.history ?? [])
           item.accept()
         }
       } catch {

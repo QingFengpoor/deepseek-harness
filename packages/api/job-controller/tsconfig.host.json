@@ -7,6 +7,7 @@
   },
   "files": [
     "src/index.ts",
+    "src/history.ts",
     "src/observe.ts",
     "src/rows.ts",
     "src/types.ts",
@@ -17,6 +18,7 @@
     { "path": "../../../vendor/schemastery" },
     { "path": "../../core/agent" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-data" },
     { "path": "../../core/session-store" },
     { "path": "../../jobs/jobs" },
     { "path": "../../typert/protocol" }

@@ -4,11 +4,23 @@ import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { ClientJobsModel } from '../src/client/model.ts'
 import { ClientJobs } from '../src/client/service.ts'
-import type { JobFollowFrame, JobListFrame, JobView } from '../src/types.ts'
+import type { HistoricalJobView, JobFollowFrame, JobListFrame, JobView } from '../src/types.ts'
 
 const ID = 'bash-1' as JobId
 const S1 = 'alice' as SessionId
 const S2 = 'bob' as SessionId
+
+function history(over: Partial<HistoricalJobView> = {}): HistoricalJobView {
+  return {
+    id: ID,
+    kind: 'bash',
+    label: 'pnpm run build',
+    status: 'completed',
+    startedAt: 5,
+    finishedAt: 9,
+    ...over,
+  }
+}
 
 function view(over: Partial<JobView> = {}): JobView {
   return {
@@ -51,6 +63,26 @@ describe('ClientJobsModel rows', () => {
     expect(model.getSnapshot().rows).toEqual({})
     model.rowsDropped(S2)
     expect(notified).toBe(5)
+  })
+
+  it('replaces live rows and history together for one Session and drops both on release', () => {
+    const model = new ClientJobsModel()
+    const oldJob = history()
+    const current = view({ id: 'pwsh-2' as JobId, label: 'live shell' })
+    model.rowsReplaced(S1, [current], [oldJob])
+    expect(model.getSnapshot().rows[S1]).toEqual([current])
+    expect(model.getSnapshot().history[S1]).toEqual([oldJob])
+
+    model.rowsReplaced(S1, [view({ id: 'pwsh-3' as JobId, status: 'completed' })], [])
+    expect(model.getSnapshot().history[S1]).toBeUndefined()
+    expect(model.getSnapshot().rows[S1]).toEqual([view({ id: 'pwsh-3' as JobId, status: 'completed' })])
+
+    model.rowsReplaced(S2, [], [history({ id: 'pwsh-4' as JobId, label: 'other history' })])
+    expect(model.getSnapshot().history[S2]?.[0]?.label).toBe('other history')
+    model.rowsDropped(S1)
+    expect(model.getSnapshot().rows[S1]).toBeUndefined()
+    expect(model.getSnapshot().history[S1]).toBeUndefined()
+    expect(model.getSnapshot().history[S2]).toHaveLength(1)
   })
 })
 

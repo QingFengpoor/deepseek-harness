@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
+import type { HistoricalJobView, JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   HoverCard, HoverCardGroup, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconCopyOutlineRegular,
@@ -49,6 +49,7 @@ export type JobsSectionProps =
 
 /** Stable empty list so a session with no jobs keeps one array identity. */
 const NO_JOBS: readonly JobView[] = []
+const NO_HISTORY: readonly HistoricalJobView[] = []
 
 /** Rows a group shows before its fold control holds the rest back. */
 const FOLD_LIMIT = 5
@@ -349,6 +350,7 @@ export function JobsSection({
   // The stop control follows job/kill; a reader that may list a job but not stop it sees the row only.
   const mayKill = useAccess('job/kill')
   const jobs = useJobs(state => state.rows[sessionId]) ?? NO_JOBS
+  const history = useJobs(state => state.history[sessionId]) ?? NO_HISTORY
   const observedViews = useJobs(state => state.observed)
   const [expandedKey, setExpandedKey] = useState<string | undefined>(undefined)
   const [now, setNow] = useState(() => Date.now())
@@ -362,7 +364,17 @@ export function JobsSection({
   // One kill affordance advances at a time: arming a row disarms any other.
   const [killPhase, setKillPhase] = useState<{ key: string; state: Exclude<KillState, 'idle'> } | undefined>(undefined)
 
-  const rows = useMemo(() => ordered(jobs), [jobs])
+  const historyRows = useMemo(() => {
+    const liveIds = new Set(jobs.map(job => String(job.id)))
+    return history
+      .filter(job => !liveIds.has(String(job.id)))
+      .map(job => ({
+        ...job,
+        owner: sessionId,
+        output: { total: 0, earliest: 0 },
+      }))
+  }, [history, jobs, sessionId])
+  const rows = useMemo(() => ordered([...jobs, ...historyRows]), [historyRows, jobs])
   const liveRows = useMemo(() => rows.filter(isLive), [rows])
   const settledRows = useMemo(
     () => rows.filter(job => !isLive(job) && cleared[String(job.id)] !== true),

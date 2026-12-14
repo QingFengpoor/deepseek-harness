@@ -11,7 +11,10 @@
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-jobs'
+import type {} from '@deepseek-ai/dsh-session-data'
+import type {} from '@deepseek-ai/dsh-session-store'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { settledJobsForSession } from './history.ts'
 import { observeJobOutput } from './observe.ts'
 import { streamJobRows } from './rows.ts'
 import type { JobKillRequest, JobKillValue, JobFollowFrame, JobFollowRequest, JobListFrame, JobListRequest } from './types.ts'
@@ -41,7 +44,7 @@ export interface Config {
 
 /** Host service backing the generated `ctx.remote.job` namespace. */
 export class JobController extends TypertRemoteService {
-  static inject = ['jobs', 'typert']
+  static inject = ['jobs', 'sessions', 'typert']
 
   static Config: z<Config> = z.object({
     observeFlushMs: z.natural().min(1).default(DEFAULT_OBSERVE_FLUSH_MS),
@@ -77,7 +80,27 @@ export class JobController extends TypertRemoteService {
    */
   @Remote({ mode: 'stream' })
   list(request: JobListRequest, signal: AbortSignal): AsyncIterable<JobListFrame> {
-    return streamJobRows(this.ctx.jobs, request, { flushMs: this.observeFlushMs }, signal)
+    // The roster is opened by panel and indicator watchers, sometimes before the
+    // Session has been opened for live use. A Session that is not open has no
+    // read model yet, so it contributes no history; the panel's own stream sees
+    // it once opening the Session has published the data.
+    const history = () => {
+      const session = this.ctx.sessions.get(request.sessionId)
+      return session === undefined ? [] : settledJobsForSession(session)
+    }
+    // A Session that opens or closes after the roster stream does changes its
+    // history, so its lifecycle events wake this stream for a fresh read.
+    const onSessionChange = (wake: () => void): (() => void) => {
+      const notify = (session: { readonly id: unknown }): void => {
+        if (session.id === request.sessionId) wake()
+      }
+      const offs = [
+        this.ctx.on('session/created', notify, { global: true }),
+        this.ctx.on('session/disposed', notify, { global: true }),
+      ]
+      return () => { for (const off of offs) off() }
+    }
+    return streamJobRows(this.ctx.jobs, request, { flushMs: this.observeFlushMs }, signal, history, onSessionChange)
   }
 
   /**

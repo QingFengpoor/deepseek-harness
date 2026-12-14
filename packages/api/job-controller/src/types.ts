@@ -6,10 +6,21 @@
  */
 
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
-import type { JobChunk, JobView } from '@deepseek-ai/dsh-jobs/view'
+import type { JobChunk, JobStatus, JobView } from '@deepseek-ai/dsh-jobs/view'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
 export type { JobChunk, JobView } from '@deepseek-ai/dsh-jobs/view'
+
+/** Read-only terminal projection recovered from the owning Session's durable job/settled event. */
+export interface HistoricalJobView {
+  readonly id: JobId
+  readonly kind: string
+  readonly label: string
+  readonly status: Extract<JobStatus, 'completed' | 'killed' | 'failed'>
+  readonly detail?: string
+  readonly startedAt: number
+  readonly finishedAt: number
+}
 
 /** Target of one `job.list` stream: the session whose visible jobs the stream mirrors. */
 export interface JobListRequest {
@@ -24,6 +35,8 @@ export interface JobListRequest {
 export interface JobListFrame {
   readonly type: 'rows'
   readonly jobs: readonly JobView[]
+  /** Persisted terminal jobs from this Session; absent from older Host frames. */
+  readonly history?: readonly HistoricalJobView[]
 }
 
 /** Human-initiated cancellation of one background job visible to a session. */

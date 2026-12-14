@@ -10,7 +10,7 @@ import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import type { JobView } from '@deepseek-ai/dsh-jobs/view'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { JobFollowFrame } from '../types.ts'
+import type { HistoricalJobView, JobFollowFrame } from '../types.ts'
 
 /** Bounded per-job render tail, in UTF-16 code units. */
 const RENDER_TAIL_LIMIT = 128 * 1024
@@ -36,6 +36,8 @@ export interface JobsSnapshot {
    * absence rather than a sentinel.
    */
   readonly rows: Readonly<Record<string, readonly JobView[]>>
+  /** Read-only terminal jobs restored from the Session lifecycle log. */
+  readonly history: Readonly<Record<string, readonly HistoricalJobView[]>>
   /** Live observation state keyed by job id. */
   readonly observed: Readonly<Record<string, ObservedJob>>
 }
@@ -62,18 +64,21 @@ interface ObservedState {
 /** Owns the per-session rosters and per-job observation state. */
 export class ClientJobsModel implements JobsSource {
   private readonly rowsBySession = new Map<string, readonly JobView[]>()
+  private readonly historyBySession = new Map<string, readonly HistoricalJobView[]>()
   private readonly observedStates = new Map<string, ObservedState>()
   private readonly listeners = new Set<() => void>()
-  private snapshotCache: JobsSnapshot = { rows: {}, observed: {} }
+  private snapshotCache: JobsSnapshot = { rows: {}, history: {}, observed: {} }
   private snapshotDirty = false
 
   getSnapshot(): JobsSnapshot {
     if (this.snapshotDirty) {
       const rows: Record<string, readonly JobView[]> = {}
       for (const [id, jobs] of this.rowsBySession) rows[id] = jobs
+      const history: Record<string, readonly HistoricalJobView[]> = {}
+      for (const [id, jobs] of this.historyBySession) history[id] = jobs
       const observed: Record<string, ObservedJob> = {}
       for (const [id, state] of this.observedStates) observed[id] = state.view
-      this.snapshotCache = { rows, observed }
+      this.snapshotCache = { rows, history, observed }
       this.snapshotDirty = false
     }
     return this.snapshotCache
@@ -88,15 +93,23 @@ export class ClientJobsModel implements JobsSource {
    * Replace one session's roster with a `rows` frame's whole set. An empty
    * set is stored as an absent key.
    * @param sessionId - the watched session.
-   * @param jobs - the complete visible set.
+   * @param jobs - the complete live-registry set.
+   * @param history - the complete settled history reconstructed from the Session log.
    */
-  rowsReplaced(sessionId: SessionId, jobs: readonly JobView[]): void {
+  rowsReplaced(sessionId: SessionId, jobs: readonly JobView[], history: readonly HistoricalJobView[] = []): void {
     const key = String(sessionId)
-    if (jobs.length === 0) {
-      if (!this.rowsBySession.delete(key)) return
-    } else {
+    let changed = false
+    if (jobs.length === 0) changed = this.rowsBySession.delete(key) || changed
+    else {
       this.rowsBySession.set(key, jobs)
+      changed = true
     }
+    if (history.length === 0) changed = this.historyBySession.delete(key) || changed
+    else {
+      this.historyBySession.set(key, history)
+      changed = true
+    }
+    if (!changed) return
     this.changed()
   }
 
@@ -105,7 +118,10 @@ export class ClientJobsModel implements JobsSource {
    * @param sessionId - the no-longer-watched session.
    */
   rowsDropped(sessionId: SessionId): void {
-    if (!this.rowsBySession.delete(String(sessionId))) return
+    const key = String(sessionId)
+    const liveDropped = this.rowsBySession.delete(key)
+    const historyDropped = this.historyBySession.delete(key)
+    if (!liveDropped && !historyDropped) return
     this.changed()
   }
 

@@ -1,7 +1,7 @@
 /** Per-session roster generations: the caller-visible job set, replaced whole after every lifecycle change. */
 
 import type { JobRegistry } from '@deepseek-ai/dsh-jobs'
-import type { JobListFrame, JobListRequest } from './types.ts'
+import type { HistoricalJobView, JobListFrame, JobListRequest } from './types.ts'
 import { OutputWaiter, sleep } from './wake.ts'
 
 /** Cadence bound for one roster generation. */
@@ -28,6 +28,9 @@ export async function* streamJobRows(
   request: JobListRequest,
   options: RowsOptions,
   signal: AbortSignal,
+  history: () => readonly HistoricalJobView[] = () => [],
+  /** Subscribe to Session availability changes for this request; returns the unsubscribe. */
+  onSessionChange: (wake: () => void) => () => void = () => () => {},
 ): AsyncIterable<JobListFrame> {
   signal.throwIfAborted()
   const waiter = new OutputWaiter()
@@ -38,16 +41,27 @@ export async function* streamJobRows(
     const owner = event.job.owner
     if (owner === undefined || owner === request.sessionId) waiter.wake()
   })
+  const unwatchSession = onSessionChange(() => { waiter.wake() })
   try {
-    yield { type: 'rows', jobs: registry.list(request.sessionId) }
+    const rows = (): JobListFrame => {
+      const jobs = registry.list(request.sessionId)
+      const liveIds = new Set(jobs.map(job => String(job.id)))
+      return {
+        type: 'rows',
+        jobs,
+        history: history().filter(job => !liveIds.has(String(job.id))),
+      }
+    }
+    yield rows()
     while (true) {
       await waiter.wait(signal)
       // Let a burst of commits settle into one frame.
       await sleep(options.flushMs, signal)
       if (signal.aborted) return
-      yield { type: 'rows', jobs: registry.list(request.sessionId) }
+      yield rows()
     }
   } finally {
     unsubscribe()
+    unwatchSession()
   }
 }
