@@ -2,6 +2,7 @@
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from '@deepseek-ai/dsh-goal/types'
+import { waitingQuestion } from '@deepseek-ai/dsh-goal/types'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { z as zod } from 'zod'
@@ -49,6 +50,12 @@ function applyGoalToolTurn(state: GoalToolTurnState, event: SessionEvent): GoalT
       return TURN_STARTED
     case 'turn/end':
       return null
+    case 'goal/change':
+      // Only a new human message can answer this question. An edit preserves the answer.
+      if (state !== null && event.data.operation === 'block' && waitingQuestion(event.data.goal) !== undefined) {
+        return TURN_STARTED
+      }
+      return state
     case 'user/message': {
       if (state === null) return state
       const source = event.data.source
@@ -73,7 +80,7 @@ function applyGoalToolTurn(state: GoalToolTurnState, event: SessionEvent): GoalT
 /** Host-only unit read by the goal tools' execution-time authority checks. */
 export const goalToolTurnProjectionDefinition = {
   key: 'goalToolTurn',
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema: goalToolTurnStateSchema,
   init: (): GoalToolTurnState => null,
   apply: applyGoalToolTurn,

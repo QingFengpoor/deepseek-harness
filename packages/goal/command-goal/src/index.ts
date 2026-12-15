@@ -4,6 +4,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { waitingQuestion } from '@deepseek-ai/dsh-goal/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandDefinitionId } from '@deepseek-ai/dsh-commands/types'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
@@ -59,6 +60,7 @@ function phaseLabel(phase: GoalPhase): string {
 
 /** Commands that are meaningful from one exact live state. */
 function commandHint(goal: GoalView): string {
+  if (waitingQuestion(goal) !== undefined) return '/goal edit <objective>, /goal resume, /goal pause, /goal clear'
   if (goal.phase === 'active') {
     return goal.activation === 'armed'
       ? '/goal edit <objective>, /goal pause, /goal clear'
@@ -80,12 +82,14 @@ function renderGoal(title: string, goal: GoalView): CommandResult {
   const reason = goal.phase === 'blocked' ? goal.blockedReason : undefined
   /* v8 ignore next -- durable replay guarantees every blocked goal carries its validated reason */
   if (goal.phase === 'blocked' && reason === undefined) throw new TypeError('blocked goal is missing its reason')
-  const blocker = reason === undefined ? [] : [`Blocker: ${reason.code}: ${reason.message}`]
+  const question = waitingQuestion(goal)
+  const blocker = question !== undefined ? [`Question: ${question}`]
+    : reason === undefined ? [] : [`Blocker: ${reason.code}: ${reason.message}`]
   return {
     kind: 'success',
     text: [
       title,
-      `Status: ${phaseLabel(goal.phase)}`,
+      `Status: ${question === undefined ? phaseLabel(goal.phase) : 'waiting for user'}`,
       ...blocker,
       `Objective: ${goal.objective}`,
       `Rounds: ${goal.roundsStarted}/${goal.maxGoalRounds}`,

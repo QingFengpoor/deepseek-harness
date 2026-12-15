@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GoalActivation, GoalSnapshot } from '@deepseek-ai/dsh-goal/client'
+import { waitingQuestion } from '@deepseek-ai/dsh-goal/client'
 import {
   IconCheckOutlineRegular, IconCloseOutlineRegular, IconEditOutlineRegular, IconGoalOutlineRegular,
   IconPauseOutlineRegular, IconPlayOutlineRegular, IconTrashOutlineRegular, InlineEditor, Tooltip,
@@ -131,7 +132,9 @@ export function GoalBar({ goal, activation, onEdit, onPause, onResume, onClear, 
   }
 
   const title = goal.phase === 'blocked' ? goal.blockedReason?.message : undefined
-  const label = goal.phase === 'active' ? activeLabel(activation, t) : t(PHASE_LABELS[goal.phase])
+  const question = waitingQuestion(goal)
+  const label = question !== undefined ? t('phase.waiting')
+    : goal.phase === 'active' ? activeLabel(activation, t) : t(PHASE_LABELS[goal.phase])
   const resume = goal.phase !== 'active' || activation === 'disarmed'
   const toggleLabel = t(resume ? 'action.resume' : 'action.pause')
   return (
@@ -139,7 +142,7 @@ export function GoalBar({ goal, activation, onEdit, onPause, onResume, onClear, 
       <div className={css.bar} title={title}>
         <span className={css.goalGlyph}><IconGoalOutlineRegular size={14} /></span>
         <span className={css.label}>{label}</span>
-        <span className={css.objective}>{goal.objective}</span>
+        <span className={css.objective} title={question === undefined ? undefined : goal.objective}>{question ?? goal.objective}</span>
         {actionError !== null && <span className={css.error} role="alert">{actionError}</span>}
         <div className={css.actions}>
           <Tooltip portal label={t('action.edit')} side="bottom" delayMs={500}>
@@ -158,6 +161,14 @@ export function GoalBar({ goal, activation, onEdit, onPause, onResume, onClear, 
               <IconTrashOutlineRegular size={14} />
             </button>
           </Tooltip>
+          {question !== undefined && (
+            <Tooltip portal label={t('action.pause')} side="bottom" delayMs={500}>
+              <button type="button" className={css.iconBtn} disabled={pending}
+                onClick={() => { void runAction(onPause) }} aria-label={t('action.pause')}>
+                <IconPauseOutlineRegular size={14} />
+              </button>
+            </Tooltip>
+          )}
           {/* Until activation arrives, an active goal keeps a disabled pause so edit and clear stay in place. */}
           <Tooltip portal label={toggleLabel} side="bottom" delayMs={500}>
             <button

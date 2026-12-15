@@ -195,6 +195,7 @@ export const viewSchema = z.object({
   trees: z.array(treeSchema),
   annotations: z.array(annotationSchema).default([]),
   activeTreeId: treeId.nullable(),
+  goalHold: z.object({ tree: treeId, question: z.string().nullable() }).optional(),
   reports: z.array(reportSchema),
   error: z.string().nullable(),
 })

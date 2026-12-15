@@ -271,11 +271,11 @@ describe('goal tool registration and presentation', () => {
   it('fails activation without tools or guidance when another registrant holds the projection key', async () => {
     const ctx = await services()
     await ctx.sessionProjections.register({
-      key: 'goalToolTurn', stateVersion: 2, stateSchema: z.null(), init: () => null, apply: () => null,
+      key: 'goalToolTurn', stateVersion: 999, stateSchema: z.null(), init: () => null, apply: () => null,
     })
     const errors = captureErrors(ctx)
     const fiber = ctx.plugin(toolGoal, {})
-    const message = 'session projection key "goalToolTurn" is already registered at stateVersion 2'
+    const message = 'session projection key "goalToolTurn" is already registered at stateVersion 999'
     await expect(fiber).rejects.toThrow(message)
     expect(fiber.state).toBe(FiberState.FAILED)
     expect(await hasGoalContributions(ctx)).toBe(false)
@@ -845,7 +845,53 @@ describe('goal tool state transitions', () => {
     })
   })
 
-  it('lets the running goal round pause itself when it needs a human decision', async () => {
+  it.each([false, true])('requires fresh human input to resume a wait, edit=%s', async (edit) => {
+    const { ctx, root } = await harness()
+    const first = openTurn(root, { kind: 'user' })
+    const { id } = ctx.goals.create(root.agent, { objective: 'implementation' })
+    const update = (revision: number, action: string, data = {}) =>
+      execute(ctx, 'update_goal', { goal_id: id, revision, action, ...data }, root.agent)
+    expect((await update(1, 'wait')).error?.info?.code).toBe('GOAL_TOOL_INVALID_UPDATE')
+    expect(resultGoal(await update(1, 'wait', { wait_for: 'Approve?' }))).toMatchObject({
+      phase: 'waiting_for_user', revision: 2, blockedReason: { message: 'Approve?' },
+    })
+    expect((await update(2, 'resume')).error?.info?.code).toBe('GOAL_TOOL_AUTHORITY_REQUIRED')
+    closeTurn(root, first)
+    const notice = openTurn(root, { kind: 'test' })
+    const prompt = async () => (await ctx.systemPrompt.assemble({ agent: root.agent })).contexts
+      .find(item => item.name === 'tool:goal:waiting')?.text
+    expect(await prompt()).toContain('No new direct human reply')
+    expect((await update(2, 'resume')).error?.info?.code).toBe('GOAL_TOOL_AUTHORITY_REQUIRED')
+    closeTurn(root, notice)
+    const question = openTurn(root, { kind: 'user' }, '为什么要审查？')
+    expect(resultGoal(await execute(ctx, 'get_goal', {}, root.agent))).toMatchObject({ phase: 'waiting_for_user' })
+    closeTurn(root, question)
+    openTurn(root, { kind: 'user' }, edit ? '继续推进 MA' : '开始实施吧')
+    expect(await prompt()).toContain('Approve?')
+    expect(await prompt()).toContain('Check the new human reply')
+    if (edit) {
+      expect(resultGoal(await update(2, 'edit', { objective: 'MA' }))).toMatchObject({ phase: 'waiting_for_user' })
+      expect((await update(2, 'resume')).error).toBeDefined()
+    }
+    expect(resultGoal(await update(edit ? 3 : 2, 'resume'))).toMatchObject({ phase: 'active' })
+    expect(ctx.goals.get(root.agent)).toMatchObject({ activation: 'armed', objective: edit ? 'MA' : 'implementation' })
+    expect(await prompt()).toBe('')
+  })
+
+  it('respects a manual pause during a wait until the user resumes', async () => {
+    const { ctx, root } = await harness()
+    const first = openTurn(root, { kind: 'user' })
+    const goal = ctx.goals.create(root.agent, { objective: 'review' })
+    await execute(ctx, 'update_goal', { goal_id: goal.id, revision: 1, action: 'wait', wait_for: 'Approve?' }, root.agent)
+    closeTurn(root, first)
+    const paused = ctx.goals.pause(root.agent, { id: goal.id, revision: 2 })
+    openTurn(root, { kind: 'user' }, '继续')
+    const result = await execute(ctx, 'update_goal', { goal_id: goal.id, revision: 3, action: 'resume' }, root.agent)
+    expect(result.error?.info?.code).toBe('GOAL_TOOL_RESUME_PAUSED')
+    expect(ctx.goals.resume(root.agent, paused).activation).toBe('armed')
+  })
+
+  it('maps legacy autonomous pause instructions to a wait for a human decision', async () => {
     const { ctx, root } = await harness()
     const humanTurn = openTurn(root, { kind: 'user' })
     const created = ctx.goals.create(root.agent, { objective: 'wait for a choice' })
@@ -857,8 +903,8 @@ describe('goal tool state transitions', () => {
     }, root.agent)
 
     expect(paused.error).toBeUndefined()
-    expect(resultGoal(paused)).toMatchObject({ phase: 'paused', revision: 2, roundsStarted: 1 })
-    expect(ctx.goals.get(root.agent)).toMatchObject({ phase: 'paused', activation: 'disarmed' })
+    expect(resultGoal(paused)).toMatchObject({ phase: 'waiting_for_user', revision: 2, roundsStarted: 1 })
+    expect(ctx.goals.get(root.agent)).toMatchObject({ blockedReason: { code: 'waiting-for-user' }, activation: 'disarmed' })
   })
 
   it('refuses a goal round that pauses a stale revision or a foreign goal', async () => {

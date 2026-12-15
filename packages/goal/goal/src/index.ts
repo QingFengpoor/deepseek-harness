@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from './types.ts'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { waitingQuestion } from './types.ts'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import type { ZodType } from 'zod'
@@ -537,7 +538,9 @@ export class GoalService extends TypertRemoteService {
     const [state, runtime] = this.prepareMutation(agent)
     const currentState = this.expectCurrent(state, ref)
     const current = currentState.goal
-    if (!allowed.includes(current.phase)) throw this.transitionError(current, operation, allowed)
+    if (!allowed.includes(current.phase) && !(operation === 'pause' && waitingQuestion(current) !== undefined)) {
+      throw this.transitionError(current, operation, allowed)
+    }
     return this.commitCurrent(agent, currentState, runtime, operation, this.withPhase(current, phase), activation)
   }
 

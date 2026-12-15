@@ -264,7 +264,7 @@ describe('same-session goal driving', () => {
     expect(test.adapter.requests).toHaveLength(1)
   })
 
-  it('stops automatic continuation when the running round pauses the goal itself', async () => {
+  it.each(['wait', 'pause'])('stops automatic continuation on %s', async (action) => {
     // 复刻真实故障：轮次没有可推进的工作，只"嘴上说等"。按新策略它在结束前
     // 先 update_goal pause，驱动就不该再排下一轮。
     const subject: { agent: Agent | undefined } = { agent: undefined }
@@ -280,7 +280,7 @@ describe('same-session goal driving', () => {
             type: 'tool-call',
             id: 'self-pause' as never,
             name: 'update_goal',
-            arguments: JSON.stringify({ goal_id: goal.id, revision: goal.revision, action: 'pause' }),
+            arguments: JSON.stringify({ goal_id: goal.id, revision: goal.revision, action, wait_for: 'Approve?' }),
           },
         },
         { type: 'finish', reason: { kind: 'tool-calls' } },
@@ -289,9 +289,9 @@ describe('same-session goal driving', () => {
     subject.agent = test.agent
     test.ctx.goals.create(test.agent, { objective: 'needs a human decision', maxGoalRounds: 16 })
 
-    const goal = await waitForGoal(test.ctx, test.agent, current => current?.phase === 'paused')
-
-    expect(goal).toMatchObject({ phase: 'paused', activation: 'disarmed', roundsStarted: 1 })
+    const goal = await waitForGoal(test.ctx, test.agent, current => current?.phase === 'blocked')
+    expect(goal?.blockedReason?.code).toBe('waiting-for-user')
+    expect(goal).toMatchObject({ phase: 'blocked', activation: 'disarmed', roundsStarted: 1 })
     // 只跑了一轮：第二轮从未被预留。第二轮若被预留，它会再发一次 <goal_round>。
     const goalRounds: number[] = []
     for (const event of test.agent.session.snapshotEvents()) {

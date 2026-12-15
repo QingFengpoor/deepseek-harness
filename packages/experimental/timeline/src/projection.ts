@@ -27,6 +27,12 @@ import { mergeRanges } from './periods.ts'
 import type { Activity, TimeRange } from './records.ts'
 import { reconcileControl, controlTargetsOverlap } from './controls.ts'
 
+// Goal is optional. Read only the durable event fields needed for a tree-local hold.
+const goalChange = z.object({
+  operation: z.enum(['create', 'pause', 'block', 'clear', 'resume', 'complete', 'edit']),
+  goal: z.object({ blockedReason: z.object({ code: z.string(), message: z.string() }).optional() }).optional(),
+})
+
 /** Validate the private recovery state and its user view. */
 export const stateSchema = z.object({
   sessionId: z.string(),
@@ -88,7 +94,7 @@ export function createProjection(): TimelineProjection & {
 } {
   return {
     key: 'timeline',
-    stateVersion: 9,
+    stateVersion: 10,
     stateSchema,
     wire: { viewSchema, view: state => state.view, summary: false },
     init: (header, inherited) => ({
@@ -110,6 +116,20 @@ export function createProjection(): TimelineProjection & {
       },
     }),
     apply: (state, event) => {
+      if (String(event.type) === 'goal/change') {
+        const change = goalChange.safeParse(event.data)
+        if (!change.success || change.data.operation === 'edit') return state
+        const { operation, goal } = change.data
+        const { goalHold, ...view } = state.view
+        const tree = goalHold?.tree ?? view.activeTreeId
+        if (tree !== null && operation === 'pause') {
+          return { ...state, view: { ...view, goalHold: { tree, question: null } } }
+        }
+        if (tree !== null && operation === 'block' && goal?.blockedReason?.code === 'waiting-for-user') {
+          return { ...state, view: { ...view, goalHold: { tree, question: goal.blockedReason.message } } }
+        }
+        return goalHold === undefined ? state : { ...state, view }
+      }
       // Each fork cut ends the previous branch's pending requests and retry scope.
       if (event.type === 'session/end-seed' && event.data.inherited === true) {
         const annotations = state.view.annotations.filter(

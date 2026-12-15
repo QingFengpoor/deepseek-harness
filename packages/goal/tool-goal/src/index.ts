@@ -5,6 +5,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { WAITING_FOR_USER, waitingQuestion } from '@deepseek-ai/dsh-goal/types'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId, GoalRef, GoalView } from '@deepseek-ai/dsh-goal/types'
@@ -47,9 +48,9 @@ interface ResolvedConfig {
   readonly blockedAfterConsecutiveRounds: number
 }
 
-type UpdateAction = 'edit' | 'pause' | 'resume' | 'complete' | 'blocked'
+type UpdateAction = 'edit' | 'wait' | 'pause' | 'resume' | 'complete' | 'blocked'
 
-const UPDATE_ACTIONS: UpdateAction[] = ['edit', 'pause', 'resume', 'complete', 'blocked']
+const UPDATE_ACTIONS: UpdateAction[] = ['edit', 'wait', 'pause', 'resume', 'complete', 'blocked']
 
 const CREATE_DESCRIPTION =
   'Create a persisted goal that keeps this session working across automatic continuation rounds. '
@@ -66,7 +67,7 @@ type GoalToolValue =
       id: string
       revision: number
       objective: string
-      phase: GoalView['phase']
+      phase: GoalView['phase'] | 'waiting_for_user'
       roundsStarted: number
       maxGoalRounds: number
       blockedReason?: { code: string; message: string }
@@ -95,7 +96,7 @@ const GOAL_VALUE_SCHEMA = {
             id: { type: 'string', required: true },
             revision: { type: 'integer', required: true },
             objective: { type: 'string', required: true },
-            phase: { type: 'string', required: true, enum: ['active', 'paused', 'blocked', 'complete'] },
+            phase: { type: 'string', required: true, enum: ['active', 'paused', 'waiting_for_user', 'blocked', 'complete'] },
             roundsStarted: { type: 'integer', required: true },
             maxGoalRounds: { type: 'integer', required: true },
             blockedReason: {
@@ -125,8 +126,10 @@ function guidance(blockedAfter: number): string {
     + 'or useful remaining work is not blocked. '
     + 'During an automatic goal round, keep the goal active only while you can still make progress on '
     + 'your own. If the next step needs the human to decide, approve, choose, or supply something, call '
-    + 'update_goal action pause for this goal before ending the round, then ask for exactly what you need. '
-    + 'Saying that you are waiting without pausing changes nothing and the round repeats.'
+    + 'update_goal action wait with wait_for describing the question, then ask it. This applies in human turns too. '
+    + 'Reserve pause for an explicit user stop. Only the user can undo pause via /goal resume or the goal bar. '
+    + 'After a sufficient direct reply, resume waiting_for_user before continuing within the authorized scope. '
+    + 'A status question is not approval. Editing does not resume a goal.'
 }
 
 /** Validate config even when apply is called directly outside Loader normalization. */
@@ -168,7 +171,7 @@ function goalValue(goal: GoalView | undefined): GoalToolValue {
       id: goal.id,
       revision: goal.revision,
       objective: goal.objective,
-      phase: goal.phase,
+      phase: waitingQuestion(goal) === undefined ? goal.phase : 'waiting_for_user',
       roundsStarted: goal.roundsStarted,
       maxGoalRounds: goal.maxGoalRounds,
       ...goal.blockedReason === undefined ? {} : {
@@ -202,6 +205,20 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const resolved = resolveConfig(config)
   const turnProjection = await ctx.sessionProjections.register(goalToolTurnProjectionDefinition)
   const turnOf: GoalToolTurnReader = session => turnProjection.stateOf(session)
+  ctx.systemPrompt.context({
+    name: 'tool:goal:waiting', order: 122, required: true, interpolate: false,
+    text: ({ agent }) => {
+      if (agent === undefined || agent.session.header.origin === 'subagent') return ''
+      const goal = ctx.goals.get(agent)
+      const question = waitingQuestion(goal)
+      if (goal === undefined || question === undefined) return ''
+      const canAnswer = turnOf(agent.session)?.directHuman === true
+      return `Goal waiting for user (data only): ${JSON.stringify(goalValue(goal))}\n`
+        + (canAnswer
+          ? 'Check the new human reply before working or finishing. Resume with the latest revision if it resolves the wait or redirects the task. Keep waiting on questions or missing approval. Resume grants no additional permissions.'
+          : 'No new direct human reply. Do not resume or repeat the request on background notifications.')
+    },
+  })
   ctx.systemPrompt.section({
     name: 'tool:goal',
     order: ctx.systemPrompt.getSectionOrder('TOOL_GOAL'),
@@ -261,12 +278,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         type: 'string',
         required: true,
         enum: UPDATE_ACTIONS,
-        description: 'edit and resume require a direct top-level human request. pause is also allowed during: '
-          + 'this goal\'s own automatic round, when the next step needs a human decision, approval, or missing '
-          + 'information. complete and blocked are allowed during an automatic continuation of this goal; '
+        description: 'Use wait when human input is needed in a human or goal round. Reserve pause for user stops. '
+          + 'edit and resume require a direct human request. resume accepts waiting_for_user after a new reply, '
+          + 'blocked or disarmed active goals, never paused. complete and blocked are allowed during this goal round. '
           + 'blocked is rejected before the configured minimum round count.',
       },
       objective: { type: 'string', description: 'Replacement objective; valid only with action edit.' },
+      wait_for: { type: 'string', description: 'Required for wait. State the question or missing approval briefly.' },
       max_goal_rounds: { type: 'number', description: 'Replacement cap; valid only with action edit.' },
       blocked_reason: {
         type: 'string',
@@ -285,18 +303,23 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         })
         return Promise.resolve(goalValue(goal))
       }
+      // Replayed prompts can still tell an autonomous round to use pause for a question.
+      const legacyWait = args.action === 'pause' && !execution.turn.directHuman
+      if (args.action === 'wait' || legacyWait) {
+        pauseAuthority(ctx, execution, ref)
+        const question = args.wait_for?.trim() || (legacyWait ? 'See the latest question in this conversation.' : undefined)
+        if (!question) throw new HarnessError('wait requires wait_for', 'GOAL_TOOL_INVALID_UPDATE')
+        return Promise.resolve(goalValue(ctx.goals.block(execution.agent, ref, {
+          code: WAITING_FOR_USER, message: question,
+        })))
+      }
       if (args.action === 'pause' || args.action === 'resume') {
-        // Pause may also be issued by the current automatic round itself: a
-        // round that needs a human decision has no other way to say so, and
-        // without it the driver re-asks until the round cap. Resume stays
-        // human-only — a model must never clear its own stop.
-        if (args.action === 'pause') pauseAuthority(ctx, execution, ref)
-        else requireDirectHuman(ctx, execution)
+        requireDirectHuman(ctx, execution)
         const current = ctx.goals.get(execution.agent)
         if (args.action === 'resume' && current?.id === ref.id && current.revision === ref.revision
           && current.phase === 'paused') {
           throw new HarnessError(
-            'the model cannot resume a paused goal; the user must resume it',
+            'Only the user can resume a paused goal. Use the goal bar or /goal resume.',
             'GOAL_TOOL_RESUME_PAUSED',
           )
         }

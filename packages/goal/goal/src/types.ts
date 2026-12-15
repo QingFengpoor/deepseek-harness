@@ -68,6 +68,15 @@ export interface GoalSnapshot extends GoalRef {
   readonly maxGoalRounds: number
 }
 
+/** A distinct user-facing state encoded in the existing durable stop-with-reason event. */
+export const WAITING_FOR_USER = 'waiting-for-user'
+
+/** Return the question only while the current revision is waiting for human input. */
+export function waitingQuestion(goal: GoalSnapshot | undefined): string | undefined {
+  return goal?.phase === 'blocked' && goal.blockedReason?.code === WAITING_FOR_USER
+    ? goal.blockedReason.message : undefined
+}
+
 /** Whether this live process may automatically continue an active goal. */
 export type GoalActivation = 'armed' | 'disarmed'
 

@@ -34,6 +34,18 @@ function makeActions() {
 }
 
 describe('GoalBar', () => {
+  it('offers both manual pause and resume while showing the pending question', async () => {
+    const actions = makeActions()
+    const goal = makeGoal({ phase: 'blocked', blockedReason: { code: 'waiting-for-user', message: '批准实施吗？' } })
+    render(<GoalBar goal={goal} {...actions} t={t} />)
+    expect(screen.getByText('等待回复')).toBeTruthy()
+    expect(screen.getByText('批准实施吗？')).toBeTruthy()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '暂停目标' })) })
+    expect(actions.onPause).toHaveBeenCalledTimes(1)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '恢复目标' })) })
+    expect(actions.onResume).toHaveBeenCalledTimes(1)
+  })
+
   it('renders nothing while loading, absent, or when the goal is complete', () => {
     const actions = makeActions()
     const loading = render(<GoalBar goal={undefined} {...actions} t={t} />)

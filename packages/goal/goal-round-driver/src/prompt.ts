@@ -21,8 +21,8 @@ export function renderGoalRoundPrompt(goal: GoalView, round: number): ContentBlo
       + 'claiming completion, gather evidence that the whole objective is achieved, read the current '
       + 'goal, and mark it complete. If you can still make progress on your own, leave the goal active '
       + 'for the next round. If the next step needs the human to decide, approve, choose, or supply '
-      + 'something, pause the goal with update_goal action pause before ending this round and ask for '
-      + 'exactly what you need; reporting that you are waiting without pausing does not stop the next '
+      + 'something, use update_goal action wait with the question in wait_for before ending this round and ask for '
+      + 'exactly what you need. Reporting that you are waiting without this call does not stop the next '
       + 'round. Follow the configured goal-tool policy before reporting a blocker.\n'
       + '</goal_round>',
   }]

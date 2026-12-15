@@ -4,6 +4,7 @@ import type { MessageSource } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from './types.ts'
+import { waitingQuestion } from './types.ts'
 import { GOAL_CHANGE_VERSION } from './runtime.ts'
 import type { GoalBlockReason, GoalPhase, GoalRef, GoalSnapshot } from './types.ts'
 import type {
@@ -222,7 +223,9 @@ function validateSnapshotTransition(
       break
     case 'pause':
       requireSameDefinition(current, next, change.operation)
-      if (current.phase !== 'active' || next.phase !== 'paused') throw new Error('goal pause has an invalid phase transition')
+      if ((current.phase !== 'active' && waitingQuestion(current) === undefined) || next.phase !== 'paused') {
+        throw new Error('goal pause has an invalid phase transition')
+      }
       break
     case 'resume': {
       requireSameDefinition(current, next, change.operation)

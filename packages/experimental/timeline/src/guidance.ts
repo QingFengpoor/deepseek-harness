@@ -17,7 +17,7 @@ const instructions = `## Task planning with Timeline
 
 Before substantive multi-step work, reuse the goal's tree or start one with timeline_tree. Group work by deliverable and split large steps into checkable child tasks. Use timeline_tasks at meaningful checkpoints to update leaves and revise the tree as scope changes. Preserve completed work.
 
-Before a final answer on planned work, save progress and call timeline_pull for that goal. Continue eligible work in scope and repeat the check. Recheck blocked dependencies once and record remaining blockers. Resume paused work only at the user's request.
+Before a final answer on planned work, save progress and call timeline_pull for that goal. Continue eligible work in scope and repeat the check. Recheck blocked dependencies once and record remaining blockers. Resume paused work only at the user's request. When waiting for a user reply, keep the tree selected and its leaf states intact. The goal hold suspends suggestions until resume.
 
 Own the shared tree. Save tasks before delegating. Include "Timeline: tree=<id>; tasks=<ids>", scope, and completion criteria in assignments and reassignments. Relay relevant discussions and pause/continue requests. Save worker progress and blockers, verify results before marking tasks done, and save shared replies yourself. Save progress and yield when waiting for workers.
 
@@ -127,6 +127,7 @@ export function installGuidance(ctx: Context, config: Config, storage: TimelineS
           ? ''
           : `Current Timeline plan (turn-start state, not a new request): ${JSON.stringify({
             selectedTree: view.activeTreeId,
+            ...(view.goalHold === undefined ? {} : { goalHold: view.goalHold }),
             trees,
             ...(priorities.length === 0 ? {} : { priorities }),
             ...(openAnnotations.length === 0

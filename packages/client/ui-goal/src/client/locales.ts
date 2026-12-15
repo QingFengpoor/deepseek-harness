@@ -4,6 +4,7 @@
 export const zh = {
   'phase.active': '进行中的目标',
   'phase.active.disarmed': '待继续的目标',
+  'phase.waiting': '等待回复',
   'phase.paused': '已暂停的目标',
   'phase.blocked': '受阻的目标',
   'objective.aria': '目标内容',
@@ -23,6 +24,7 @@ export type GoalKey = keyof typeof zh
 export const en = {
   'phase.active': 'Ongoing Goal',
   'phase.active.disarmed': 'Inactive Goal',
+  'phase.waiting': 'Waiting for reply',
   'phase.paused': 'Paused Goal',
   'phase.blocked': 'Blocked Goal',
   'objective.aria': 'Goal objective',
@@ -39,6 +41,7 @@ export const en = {
 export const ja = {
   'phase.active': '進行中の目標',
   'phase.active.disarmed': '非アクティブな目標',
+  'phase.waiting': '返信待ち',
   'phase.paused': '一時停止中の目標',
   'phase.blocked': 'ブロックされた目標',
   'objective.aria': '目標の目的',
@@ -55,6 +58,7 @@ export const ja = {
 export const es = {
   'phase.active': 'Meta en curso',
   'phase.active.disarmed': 'Meta inactiva',
+  'phase.waiting': 'Esperando respuesta',
   'phase.paused': 'Objetivo en pausa',
   'phase.blocked': 'Meta bloqueada',
   'objective.aria': 'Objetivo de meta',
@@ -71,6 +75,7 @@ export const es = {
 export const fr = {
   'phase.active': 'Objectif continu',
   'phase.active.disarmed': 'Objectif inactif',
+  'phase.waiting': 'En attente de réponse',
   'phase.paused': 'Objectif suspendu',
   'phase.blocked': 'Objectif bloqué',
   'objective.aria': 'Objectif du but',
@@ -87,6 +92,7 @@ export const fr = {
 export const de = {
   'phase.active': 'Fortlaufendes Ziel',
   'phase.active.disarmed': 'Inaktives Ziel',
+  'phase.waiting': 'Warten auf Antwort',
   'phase.paused': 'Pausiertes Ziel',
   'phase.blocked': 'Blockiertes Ziel',
   'objective.aria': 'Zielziel',
@@ -103,6 +109,7 @@ export const de = {
 export const ru = {
   'phase.active': 'Текущая цель',
   'phase.active.disarmed': 'Неактивная цель',
+  'phase.waiting': 'Ожидание ответа',
   'phase.paused': 'Приостановленная цель',
   'phase.blocked': 'Заблокированная цель',
   'objective.aria': 'Цель Цель',
@@ -119,6 +126,7 @@ export const ru = {
 export const pt = {
   'phase.active': 'Meta contínua',
   'phase.active.disarmed': 'Meta inativa',
+  'phase.waiting': 'Aguardando resposta',
   'phase.paused': 'Meta pausada',
   'phase.blocked': 'Meta bloqueada',
   'objective.aria': 'Objetivo da meta',

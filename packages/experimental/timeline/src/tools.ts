@@ -301,7 +301,8 @@ export function installTools(ctx: Context, config: Config, storage: TimelineStor
             for (const task of leaves) counts[task.status]++
             const work = leaves.filter(task => task.status === 'active' || task.status === 'pending')
             const blocked = leaves.filter(task => task.status === 'blocked')
-            const candidates = (work.length === 0 ? blocked : work).sort(
+            const hold = view.goalHold !== undefined && view.goalHold.tree === id ? view.goalHold : undefined
+            const candidates = (hold !== undefined ? [] : work.length === 0 ? blocked : work).sort(
               (a, b) =>
                 (a.effectivePriority ?? 'P4').localeCompare(b.effectivePriority ?? 'P4') ||
                 Number(b.status === 'active') - Number(a.status === 'active'),
@@ -312,7 +313,8 @@ export function installTools(ctx: Context, config: Config, storage: TimelineStor
                   readable === null
                     ? null
                     : { id: readable.id, title: readable.title, progress: readable.progress },
-                next:
+                ...(hold?.question ? { waitingFor: hold.question } : {}),
+                next: hold !== undefined ? (hold.question === null ? 'paused' : 'waiting_for_user') :
                   work.length > 0
                     ? 'work'
                     : blocked.length > 0

@@ -84,24 +84,26 @@ export function TaskDock({
   }, [actions, removeTree, sessionId, tree])
   if (view === undefined || tree === undefined) return null
   const progress = overall?.progress ?? 0
+  const hold = view.goalHold?.tree === tree.id ? view.goalHold : undefined
+  const status = hold === undefined ? overall?.status ?? 'pending' : 'paused'
   const removeLabel = t(removeFailed ? 'draftRemoveFailed' : 'removeDraftTree')
   return (
     <section className="timeline-dock" aria-label={t('tasks')} data-current-tree={showingTree}>
       {/* The toggle button gives keyboard access; its click reaches this handler like any other click on the bar. */}
       <div
         className="timeline-dock-bar"
-        data-status={overall?.status ?? 'pending'}
+        data-status={status}
         onClick={() => { toggle(tree) }}
       >
-        <Tooltip label={tree.title} side="top" portal delayMs={500}>
+        <Tooltip label={hold?.question ?? tree.title} side="top" portal delayMs={500}>
           <span className="timeline-dock-title">{tree.title}</span>
         </Tooltip>
         <Progress
           value={progress}
-          status={overall?.status ?? 'pending'}
+          status={status}
           label={t('progress')}
           decimals={decimals}
-          parts={overall?.parts}
+          parts={hold === undefined ? overall?.parts : undefined}
           t={t}
         />
         <span className="timeline-dock-percent">{formatProgress(progress, decimals)}%</span>

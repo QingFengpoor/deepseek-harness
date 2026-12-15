@@ -277,7 +277,8 @@ describe('goal-tool open-turn projection', () => {
 
     const { goalToolTurn: row, ...missing } = rows
     expect(restore(missing)).toEqual(full)
-    expect(row?.ver).toBe(1)
+    expect(row?.ver).toBe(2)
+    expect(restore({ ...rows, goalToolTurn: { ver: 1, seq: row!.seq, val: null } })).toEqual(full)
     expect(restore({ ...rows, goalToolTurn: { ver: 0, seq: row!.seq, val: 'not a state' } })).toEqual(full)
     expect(restore(rows)).toEqual(full)
   })

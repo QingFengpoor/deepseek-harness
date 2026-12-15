@@ -7,7 +7,8 @@ import { setup } from './fixture.ts'
 
 const resultSchema = z.object({
   tree: z.object({ id: z.string(), title: z.string() }).nullable(),
-  next: z.enum(['work', 'recheck-blocked', 'paused', 'done', 'plan']),
+  next: z.enum(['work', 'recheck-blocked', 'paused', 'done', 'plan', 'waiting_for_user']),
+  waitingFor: z.string().optional(),
   counts: z.object({
     active: z.number(),
     pending: z.number(),
@@ -52,6 +53,43 @@ async function scenario() {
 }
 
 describe('next-work checkpoints', () => {
+  it('holds just the selected tree and preserves leaf decisions across a goal edit and resume', async () => {
+    const f = await scenario()
+    try {
+      await f.call('timeline_tree', { action: 'start', title: 'Pilot' })
+      await f.call('timeline_tasks', { tasks: [
+        { id: 'work', title: 'Implement', status: 'active' },
+        { id: 'later', title: 'Deferred', status: 'paused', note: 'By request' },
+        { id: 'done', title: 'Plan', status: 'done' },
+      ] })
+      const before = await f.pull()
+      let revision = 0
+      const change = (operation: 'create' | 'block' | 'edit' | 'pause' | 'resume') => {
+        const waiting = operation === 'block' || operation === 'edit'
+        f.agent.session.append('goal/change', {
+          kind: 'goal/change', version: 1, operation, createdAt: 1, updatedAt: ++revision, roundsStarted: 0,
+          goal: {
+            id: 'goal-example' as never, revision, objective: 'Pilot', maxGoalRounds: 16,
+            phase: waiting ? 'blocked' : operation === 'pause' ? 'paused' : 'active',
+            ...(waiting ? { blockedReason: { code: 'waiting-for-user', message: 'Approve?' } } : {}),
+          },
+        })
+      }
+      change('create')
+      change('block')
+      change('edit')
+      expect(await f.pull()).toMatchObject({ next: 'waiting_for_user', waitingFor: 'Approve?', tasks: [] })
+      await f.call('timeline_tree', { action: 'start', title: 'Other' })
+      expect((await f.pull()).next).toBe('plan')
+      change('pause')
+      expect((await f.pull({ tree: before.tree?.id })).next).toBe('paused')
+      change('resume')
+      expect(await f.pull({ tree: before.tree?.id })).toEqual(before)
+    } finally {
+      await f.close()
+    }
+  })
+
   it('does not create a plan on an empty session and rejects unknown or invalid queries', async () => {
     const f = await scenario()
     try {
