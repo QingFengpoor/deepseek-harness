@@ -11,7 +11,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GoalActivation, GoalSnapshot } from '@deepseek-ai/dsh-goal/client'
-import { waitingQuestion } from '@deepseek-ai/dsh-goal/client'
 import {
   IconCheckOutlineRegular, IconCloseOutlineRegular, IconEditOutlineRegular, IconGoalOutlineRegular,
   IconPauseOutlineRegular, IconPlayOutlineRegular, IconTrashOutlineRegular, InlineEditor, Tooltip,
@@ -132,7 +131,8 @@ export function GoalBar({ goal, activation, onEdit, onPause, onResume, onClear, 
   }
 
   const title = goal.phase === 'blocked' ? goal.blockedReason?.message : undefined
-  const question = waitingQuestion(goal)
+  const question = goal.phase === 'blocked' && goal.blockedReason?.code === 'waiting-for-user'
+    ? goal.blockedReason.message : undefined
   const label = question !== undefined ? t('phase.waiting')
     : goal.phase === 'active' ? activeLabel(activation, t) : t(PHASE_LABELS[goal.phase])
   const resume = goal.phase !== 'active' || activation === 'disarmed'
