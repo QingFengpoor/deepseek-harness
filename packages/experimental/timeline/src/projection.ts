@@ -118,7 +118,9 @@ export function createProjection(): TimelineProjection & {
       },
     }),
     apply: (state, event) => {
-      if (String(event.type) === 'goal/change') {
+      // The optional Goal plugin augments the event union only when present.
+      const eventType: string = event.type
+      if (eventType === 'goal/change') {
         const change = goalChange.safeParse(event.data)
         if (!change.success || change.data.operation === 'edit') return state
         const { operation } = change.data
