@@ -209,7 +209,15 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     name: 'tool:goal:waiting', order: 122, required: true, interpolate: false,
     text: ({ agent }) => {
       if (agent === undefined || agent.session.header.origin === 'subagent') return ''
-      const goal = ctx.goals.get(agent)
+      let goal: GoalView | undefined
+      try {
+        goal = ctx.goals.get(agent)
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'GOAL_STATE_CORRUPT') {
+          return 'Goal history is invalid. Do not mutate this goal. Report GOAL_STATE_CORRUPT to the user.'
+        }
+        throw error
+      }
       const question = waitingQuestion(goal)
       if (goal === undefined || question === undefined) return ''
       const canAnswer = turnOf(agent.session)?.directHuman === true

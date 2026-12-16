@@ -1,7 +1,7 @@
 /**
  * A profile installs this package from npm beside the dsh installation, so the
  * host runtimes it uses must resolve to the installation's single module
- * instance. `dsh-session` keeps the `Session` class and its private record
+ * instance. `dsh-session-store` keeps the `Session` class and its private record
  * commit per module instance: a profile copy's `appendPluginRecord` rejects the
  * installation's sessions with `Receiver must be an instance of class Session`,
  * which is how timeline reads kept working while every task update failed.
@@ -28,7 +28,7 @@ const SHARED_HOST_RUNTIMES = [
   '@deepseek-ai/cordis',
   '@deepseek-ai/dsh-error',
   '@deepseek-ai/dsh-scope',
-  '@deepseek-ai/dsh-session',
+  '@deepseek-ai/dsh-session-store',
   '@deepseek-ai/dsh-tools',
 ] as const
 

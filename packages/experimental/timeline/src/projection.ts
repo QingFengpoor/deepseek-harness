@@ -30,7 +30,9 @@ import { reconcileControl, controlTargetsOverlap } from './controls.ts'
 // Goal is optional. Read only the durable event fields needed for a tree-local hold.
 const goalChange = z.object({
   operation: z.enum(['create', 'pause', 'block', 'clear', 'resume', 'complete', 'edit']),
-  goal: z.object({ blockedReason: z.object({ code: z.string(), message: z.string() }).optional() }).optional(),
+})
+const waitingGoal = z.object({
+  goal: z.object({ blockedReason: z.object({ code: z.literal('waiting-for-user'), message: z.string() }) }),
 })
 
 /** Validate the private recovery state and its user view. */
@@ -94,7 +96,7 @@ export function createProjection(): TimelineProjection & {
 } {
   return {
     key: 'timeline',
-    stateVersion: 10,
+    stateVersion: 11,
     stateSchema,
     wire: { viewSchema, view: state => state.view, summary: false },
     init: (header, inherited) => ({
@@ -119,14 +121,18 @@ export function createProjection(): TimelineProjection & {
       if (String(event.type) === 'goal/change') {
         const change = goalChange.safeParse(event.data)
         if (!change.success || change.data.operation === 'edit') return state
-        const { operation, goal } = change.data
+        const { operation } = change.data
         const { goalHold, ...view } = state.view
         const tree = goalHold?.tree ?? view.activeTreeId
         if (tree !== null && operation === 'pause') {
           return { ...state, view: { ...view, goalHold: { tree, question: null } } }
         }
-        if (tree !== null && operation === 'block' && goal?.blockedReason?.code === 'waiting-for-user') {
-          return { ...state, view: { ...view, goalHold: { tree, question: goal.blockedReason.message } } }
+        if (tree !== null && operation === 'block') {
+          const waiting = waitingGoal.safeParse(event.data)
+          if (waiting.success) {
+            const question = waiting.data.goal.blockedReason.message.trim() || 'See the latest question in this conversation.'
+            return { ...state, view: { ...view, goalHold: { tree, question } } }
+          }
         }
         return goalHold === undefined ? state : { ...state, view }
       }
@@ -221,10 +227,11 @@ export function foldRecord(state: TimelineState, record: { type: string; data: u
     const index = state.view.trees.findIndex(tree => tree.id === data.treeId)
     if (index < 0) return state
     const trees = state.view.trees.filter(tree => tree.id !== data.treeId)
+    const { goalHold, ...view } = state.view
     return {
       ...state,
       view: {
-        ...state.view,
+        ...(goalHold?.tree === data.treeId ? view : state.view),
         trees,
         activeTreeId:
           state.view.activeTreeId === data.treeId

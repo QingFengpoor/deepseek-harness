@@ -85,6 +85,12 @@ describe('next-work checkpoints', () => {
       expect((await f.pull({ tree: before.tree?.id })).next).toBe('paused')
       change('resume')
       expect(await f.pull({ tree: before.tree?.id })).toEqual(before)
+      change('block')
+      const tree = f.ctx.timeline.stateOf(f.agent.session).view.activeTreeId!
+      expect((await f.pull()).next).toBe('waiting_for_user')
+      await f.ctx.timeline.edit({ action: 'remove', sessionId: f.agent.session.id, tree })
+      expect(f.ctx.timeline.stateOf(f.agent.session).view.goalHold).toBeUndefined()
+      expect(await f.pull()).toEqual(before)
     } finally {
       await f.close()
     }

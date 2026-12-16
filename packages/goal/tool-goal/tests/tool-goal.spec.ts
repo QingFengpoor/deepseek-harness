@@ -405,6 +405,12 @@ describe('goal tool execution authority', () => {
     openTurn(child, { kind: 'user' })
     const childResult = await execute(ctx, 'create_goal', { objective: 'child goal' }, child.agent)
     expect(childResult.error?.info?.code).toBe('GOAL_TOOL_AUTHORITY_REQUIRED')
+    for (const action of ['wait', 'pause']) {
+      const denied = await execute(ctx, 'update_goal', {
+        goal_id: 'goal-child', revision: 1, action, wait_for: 'Approve?',
+      }, child.agent)
+      expect(denied.error?.info?.code).toBe('GOAL_TOOL_AUTHORITY_REQUIRED')
+    }
   })
 
   it('rejects stale agent objects and agents outside running status through the executor', async () => {
@@ -866,12 +872,17 @@ describe('goal tool state transitions', () => {
     const question = openTurn(root, { kind: 'user' }, '为什么要审查？')
     expect(resultGoal(await execute(ctx, 'get_goal', {}, root.agent))).toMatchObject({ phase: 'waiting_for_user' })
     closeTurn(root, question)
+    const background = openTurn(root, { kind: 'test' })
+    for (const action of ['resume', 'wait', 'pause']) {
+      expect((await update(2, action, { wait_for: 'Approve?' })).error?.info?.code).toBe('GOAL_TOOL_AUTHORITY_REQUIRED')
+    }
+    closeTurn(root, background)
     openTurn(root, { kind: 'user' }, edit ? '继续推进 MA' : '开始实施吧')
     expect(await prompt()).toContain('Approve?')
     expect(await prompt()).toContain('Check the new human reply')
     if (edit) {
       expect(resultGoal(await update(2, 'edit', { objective: 'MA' }))).toMatchObject({ phase: 'waiting_for_user' })
-      expect((await update(2, 'resume')).error).toBeDefined()
+      expect((await update(2, 'resume')).error?.info?.code).toBe('GOAL_STALE_REVISION')
     }
     expect(resultGoal(await update(edit ? 3 : 2, 'resume'))).toMatchObject({ phase: 'active' })
     expect(ctx.goals.get(root.agent)).toMatchObject({ activation: 'armed', objective: edit ? 'MA' : 'implementation' })
@@ -886,6 +897,10 @@ describe('goal tool state transitions', () => {
     closeTurn(root, first)
     const paused = ctx.goals.pause(root.agent, { id: goal.id, revision: 2 })
     openTurn(root, { kind: 'user' }, '继续')
+    const bypass = await execute(ctx, 'update_goal', {
+      goal_id: goal.id, revision: 3, action: 'wait', wait_for: 'Override?',
+    }, root.agent)
+    expect(bypass.error?.info?.code).toBe('GOAL_INVALID_TRANSITION')
     const result = await execute(ctx, 'update_goal', { goal_id: goal.id, revision: 3, action: 'resume' }, root.agent)
     expect(result.error?.info?.code).toBe('GOAL_TOOL_RESUME_PAUSED')
     expect(ctx.goals.resume(root.agent, paused).activation).toBe('armed')
@@ -907,7 +922,7 @@ describe('goal tool state transitions', () => {
     expect(ctx.goals.get(root.agent)).toMatchObject({ blockedReason: { code: 'waiting-for-user' }, activation: 'disarmed' })
   })
 
-  it('refuses a goal round that pauses a stale revision or a foreign goal', async () => {
+  it.each(['wait', 'pause'])('refuses %s for a stale revision or foreign goal', async (action) => {
     const { ctx, root } = await harness()
     const humanTurn = openTurn(root, { kind: 'user' })
     const created = ctx.goals.create(root.agent, { objective: 'guard the round' })
@@ -915,15 +930,31 @@ describe('goal tool state transitions', () => {
     openTurn(root, { kind: 'goal', goalId: created.id, revision: created.revision, round: 1 })
 
     const stale = await execute(ctx, 'update_goal', {
-      goal_id: created.id, revision: created.revision + 1, action: 'pause',
+      goal_id: created.id, revision: created.revision + 1, action, wait_for: 'Approve?',
     }, root.agent)
     expect(stale.error?.info?.code).toBe('GOAL_TOOL_AUTHORITY_REQUIRED')
 
     const foreign = await execute(ctx, 'update_goal', {
-      goal_id: 'goal-someone-else', revision: created.revision, action: 'pause',
+      goal_id: 'goal-someone-else', revision: created.revision, action, wait_for: 'Approve?',
     }, root.agent)
     expect(foreign.error?.info?.code).toBe('GOAL_TOOL_AUTHORITY_REQUIRED')
     expect(ctx.goals.get(root.agent)).toMatchObject({ phase: 'active', roundsStarted: 1 })
+  })
+
+  it('refuses wait and legacy pause from an unadmitted round', async () => {
+    const { ctx, root } = await harness()
+    const turn = openTurn(root, { kind: 'user' })
+    const { id } = ctx.goals.create(root.agent, { objective: 'guard the round' })
+    closeTurn(root, turn)
+    openTurn(root, { kind: 'goal', goalId: id, revision: 1, round: 2 })
+    const assembly = await ctx.systemPrompt.assemble({ agent: root.agent })
+    expect(assembly.contexts.find(item => item.name === 'tool:goal:waiting')?.text).toContain('GOAL_STATE_CORRUPT')
+    for (const action of ['wait', 'pause']) {
+      const result = await execute(ctx, 'update_goal', {
+        goal_id: id, revision: 1, action, wait_for: 'Approve?',
+      }, root.agent)
+      expect(result.error?.info?.code).toBe('GOAL_STATE_CORRUPT')
+    }
   })
 
   it('enforces the configured model self-block lower bound across admitted rounds', async () => {
