@@ -538,6 +538,58 @@ describe('the Task Tree and Timeline tabs', () => {
     expect(screen.getAllByRole('progressbar').every(bar => !bar.hasAttribute('data-segmented'))).toBe(true)
   })
 
+  it('shows a goal hold on the selected overview and active rows while keeping other states, parts and timing unchanged', () => {
+    const { container, rerender } = render(
+      <Fixture segmented running value={{ ...view, goalHold: { tree: tree.id, question: 'Approve?' } }} />,
+    )
+    const row = (id: string) => container
+      .querySelector(`button[data-task-id="${id}"]`)
+      ?.closest('.timeline-task')
+    const overview = () => container.querySelector('.timeline-overview')
+    const overviewBar = () => container.querySelector('.timeline-overview [role="progressbar"]')
+    const rowBar = (id: string) => row(id)?.querySelector('[role="progressbar"]')
+    const observed = () => ({
+      status: overview()?.getAttribute('data-status'),
+      segmented: overviewBar()?.getAttribute('data-segmented'),
+      rows: [...container.querySelectorAll('.timeline-task')].map(item => item.getAttribute('data-status')),
+    })
+    expect(container.querySelector('.timeline-overview')?.getAttribute('data-status')).toBe('paused')
+    expect(row('group')?.getAttribute('data-status')).toBe('paused')
+    expect(row('check')?.getAttribute('data-status')).toBe('paused')
+    expect(row('code')?.getAttribute('data-status')).toBe('done')
+    expect(overviewBar()?.getAttribute('data-segmented')).toBeNull()
+    expect(rowBar('check')?.getAttribute('data-segmented')).toBeNull()
+    expect(container.querySelector('.timeline-eta')).toBeNull()
+
+    rerender(<Fixture value={{ ...view, goalHold: { tree: treeId.parse('other'), question: 'Approve?' } }} />)
+    expect(container.querySelector('.timeline-overview')?.getAttribute('data-status')).toBe('active')
+    expect(row('group')?.getAttribute('data-status')).toBe('active')
+    expect(row('check')?.getAttribute('data-status')).toBe('active')
+    expect(row('code')?.getAttribute('data-status')).toBe('done')
+
+    const unchanged = (tasks: typeof tree.tasks) => {
+      const selected = { ...tree, tasks }
+      const value = { ...view, trees: [selected], activeTreeId: selected.id }
+      rerender(<Fixture segmented running value={{ ...value, goalHold: { tree: selected.id, question: 'Approve?' } }} />)
+      const held = observed()
+      rerender(<Fixture segmented running value={value} />)
+      expect(held).toEqual(observed())
+    }
+    unchanged(patchTasks(
+      tree.tasks,
+      [{ id: taskId.parse('check'), status: 'done', done: [1, 1], note: 'Completed.' }],
+      now + 1,
+      10,
+    ))
+    unchanged(patchTasks(
+      tree.tasks,
+      [{ id: taskId.parse('check'), status: 'paused', note: 'User stop.' }],
+      now + 1,
+      10,
+    ))
+    unchanged(patchTasks([], [{ id: taskId.parse('later'), title: 'Later', status: 'pending' }], now + 1, 10))
+  })
+
   it('retains each tree’s folds through arrows, the selector, bulk actions and tab changes with repeated task IDs', () => {
     const other = treeSchema.parse({
       ...tree,

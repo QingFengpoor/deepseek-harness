@@ -74,6 +74,7 @@ export function TaskTree({
   const [deleteTarget, setDeleteTarget] = useState<Tree | undefined>()
   const [message, setMessage] = useState<string | null>(null)
   const tree = view.trees.find(item => item.id === (state.tree ?? view.activeTreeId))
+  const hold = tree !== undefined && view.goalHold?.tree === tree.id ? view.goalHold : undefined
   const missing = state.tree !== null && tree === undefined
   const treeIndex = view.trees.findIndex(item => item.id === tree?.id)
   // Paging needs another tree, or a way to reach the only tree when none is shown.
@@ -105,9 +106,11 @@ export function TaskTree({
     [tree],
   )
   const overall = measures.get(null)
+  const rawOverallStatus = overall?.status ?? 'pending'
+  const overallStatus = hold !== undefined && rawOverallStatus === 'active' ? 'paused' : rawOverallStatus
   const leaves = tree?.tasks.filter(item => item.status !== 'retired' && !parents.has(item.id)) ?? []
   const done = leaves.filter(item => item.status === 'done').length
-  const working = overall?.status === 'active' && running
+  const working = hold === undefined && overall?.status === 'active' && running
   const observedAt =
     !working && tree !== undefined
       ? Math.max(tree.createdAt, ...tree.tasks.map(item => item.updatedAt))
@@ -171,7 +174,8 @@ export function TaskTree({
         const measure = measures.get(item.id)!
         const nested = parents.has(item.id)
         const expanded = !collapsed?.includes(item.id)
-        const status = measure.status
+        const rawStatus = measure.status
+        const status = hold !== undefined && rawStatus === 'active' ? 'paused' : rawStatus
         const priority = priorities.get(item.id) ?? null
         return (
           <li key={item.id}>
@@ -218,7 +222,7 @@ export function TaskTree({
                 value={measure.progress}
                 status={status}
                 decimals={decimals}
-                parts={measure.parts}
+                parts={status === rawStatus ? measure.parts : undefined}
                 t={t}
               />
               <span className="timeline-percent">{formatProgress(measure.progress, decimals)}%</span>
@@ -402,10 +406,10 @@ export function TaskTree({
       )}
       {tree !== undefined && (
         <>
-          <div className="timeline-overview" data-status={overall?.status ?? 'pending'}>
+          <div className="timeline-overview" data-status={overallStatus}>
             <div className="timeline-overview-title">
               <strong>{t('progress')}</strong>
-              <Tag tone={statusTones[overall?.status ?? 'pending']}>{t(overall?.status ?? 'pending')}</Tag>
+              <Tag tone={statusTones[overallStatus]}>{t(overallStatus)}</Tag>
             </div>
             <TaskActions
               playback={playback}
@@ -418,9 +422,9 @@ export function TaskTree({
               <Progress
                 label={t('progress')}
                 value={overall?.progress ?? 0}
-                status={overall?.status ?? 'pending'}
+                status={overallStatus}
                 decimals={decimals}
-                parts={overall?.parts}
+                parts={overallStatus === rawOverallStatus ? overall?.parts : undefined}
                 t={t}
               />
               <strong>
